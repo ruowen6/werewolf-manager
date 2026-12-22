@@ -3,13 +3,18 @@ import { describe, expect, it, vi } from 'vitest';
 import type { RoomErrorCode } from '../../domain/rooms/errors';
 import type {
   HostRoomView,
+  HostHandEntry,
+  HostIdentityEntry,
   PlayerRoomView,
+  PrivateHand,
   RoomGateway,
   RoomUpdate,
 } from '../../domain/rooms/gateway';
 import { buildDeck } from '../../domain/rooms/dealing';
 import { DRAFT_BOARD_SETUP } from '../../domain/rules/draft-board-setup';
-import { TEST_BOARD } from '../../test/room-backend';
+import { FIRST_DUAL_BOARD } from '../../domain/dual/first-board';
+import type { BoardConfiguration } from '../../domain/rooms/board';
+import { TEST_BOARD, TEST_DUAL_BOARD } from '../../test/room-backend';
 
 export interface GatewayHarness {
   /** Every call must behave like a separate phone on the same backend. */
@@ -28,10 +33,13 @@ export function describeRoomGatewayContract(
   name: string,
   createHarness: () => GatewayHarness,
 ) {
-  async function openRoom(playerCount: number) {
+  async function openRoom(
+    playerCount: number,
+    board: BoardConfiguration = TEST_BOARD,
+  ) {
     const harness = createHarness();
     const host = harness.createDevice();
-    const { code } = await host.createRoom(TEST_BOARD);
+    const { code } = await host.createRoom(board);
     const players: RoomGateway[] = [];
     for (let index = 1; index <= playerCount; index += 1) {
       const device = harness.createDevice();
@@ -56,6 +64,35 @@ export function describeRoomGatewayContract(
     await run(opened.host, { type: 'lockRoster' });
     await run(opened.host, { type: 'dealRoles' });
     return opened;
+  }
+
+  async function singleIdentities(
+    host: RoomGateway,
+  ): Promise<readonly HostIdentityEntry[]> {
+    const identities = await host.getAllIdentities();
+    if (identities.mode !== 'single') throw new Error('wrong mode');
+    return identities.entries;
+  }
+
+  async function dealtDualRoom() {
+    const opened = await openRoom(6, TEST_DUAL_BOARD);
+    await run(opened.host, { type: 'lockRoster' });
+    await run(opened.host, { type: 'dealRoles' });
+    return opened;
+  }
+
+  async function handOf(player: RoomGateway): Promise<PrivateHand> {
+    const identity = await player.getMyIdentity();
+    if (identity.mode !== 'dual') throw new Error('wrong mode');
+    return identity;
+  }
+
+  async function hostHands(
+    host: RoomGateway,
+  ): Promise<readonly HostHandEntry[]> {
+    const identities = await host.getAllIdentities();
+    if (identities.mode !== 'dual') throw new Error('wrong mode');
+    return identities.entries;
   }
 
   describe(`RoomGateway 契约：${name}`, () => {
@@ -153,7 +190,7 @@ export function describeRoomGatewayContract(
 
     it('发牌数量与板子一致，每人只看到自己的那一张', async () => {
       const { host, players } = await dealtRoom();
-      const identities = await host.getAllIdentities();
+      const identities = await singleIdentities(host);
       const names = new Map(
         DRAFT_BOARD_SETUP.roles.map((role) => [role.id, role.name]),
       );
@@ -168,7 +205,9 @@ export function describeRoomGatewayContract(
         const mine = identities.find(
           (entry) => entry.playerId === room?.player.id,
         );
-        expect((await player.getMyIdentity()).name).toBe(mine?.roleName);
+        expect(await player.getMyIdentity()).toMatchObject({
+          name: mine?.roleName,
+        });
       }
     });
 
@@ -287,6 +326,154 @@ export function describeRoomGatewayContract(
       expect((await run(host, { type: 'closeRoom' })).phase).toBe('closed');
       await expectCode(player.getMyIdentity(), 'ROOM_CLOSED');
       expect(await host.resumeHostRoom()).toBeNull();
+    });
+
+    it('双身份：1 号留给上帝，六位玩家坐 2 到 7 号', async () => {
+      const { harness, host, players, code } = await openRoom(
+        6,
+        TEST_DUAL_BOARD,
+      );
+      const room = await host.resumeHostRoom();
+      expect(room?.players.map((player) => player.seatNumber)).toEqual([
+        2, 3, 4, 5, 6, 7,
+      ]);
+      await expectCode(
+        harness.createDevice().joinRoom({ roomCode: code, nickname: '晚到' }),
+        'ROOM_FULL',
+      );
+      await expectCode(
+        (players[0] as RoomGateway).runPlayerCommand({
+          type: 'takeSeat',
+          seatNumber: 1,
+        }),
+        'INVALID_SEAT',
+      );
+    });
+
+    it('双身份：上帝一张、每人两张，合起来正好是整副牌', async () => {
+      const { host, players } = await dealtDualRoom();
+      const identities = await host.getAllIdentities();
+      if (identities.mode !== 'dual') throw new Error('wrong mode');
+      const dealt = [
+        identities.hostCard.name,
+        ...identities.entries.flatMap((entry) => [
+          entry.upper.name,
+          entry.lower.name,
+        ]),
+      ];
+      expect(dealt.sort()).toEqual(
+        FIRST_DUAL_BOARD.roles.map((role) => role.name).sort(),
+      );
+
+      for (const player of players) {
+        const room = await player.resumePlayerRoom();
+        const mine = identities.entries.find(
+          (entry) => entry.playerId === room?.player.id,
+        );
+        const hand = await handOf(player);
+        expect(hand.cards.map((card) => card.name)).toEqual([
+          mine?.upper.name,
+          mine?.lower.name,
+        ]);
+      }
+    });
+
+    it('双身份：玩家决定上下牌，全员确认后不能再改', async () => {
+      const { host, players } = await dealtDualRoom();
+      const [first, ...others] = players as [RoomGateway, ...RoomGateway[]];
+      const before = await handOf(first);
+
+      const confirmed = await first.runPlayerCommand({
+        type: 'confirmHand',
+        upperIndex: 1,
+      });
+      expect(confirmed).toMatchObject({
+        phase: 'dealt',
+        hasConfirmedHand: true,
+        confirmedCount: 1,
+      });
+      const room = await first.resumePlayerRoom();
+      const mine = (await hostHands(host)).find(
+        (entry) => entry.playerId === room?.player.id,
+      );
+      expect(mine?.upper.name).toBe(before.cards[1].name);
+      expect(mine?.lower.name).toBe(before.cards[0].name);
+
+      const reopened = await first.runPlayerCommand({ type: 'reopenHand' });
+      expect(reopened?.hasConfirmedHand).toBe(false);
+      await first.runPlayerCommand({ type: 'confirmHand', upperIndex: 0 });
+
+      for (const player of others) {
+        await player.runPlayerCommand({ type: 'confirmHand', upperIndex: 0 });
+      }
+      expect((await host.resumeHostRoom())?.phase).toBe('arranged');
+      await expectCode(
+        first.runPlayerCommand({ type: 'reopenHand' }),
+        'INVALID_PHASE',
+      );
+      await expectCode(
+        first.runPlayerCommand({ type: 'confirmHand', upperIndex: 1 }),
+        'INVALID_PHASE',
+      );
+    });
+
+    it('双身份：只有金宝宝在确认之后收到提示，别人看不出变化', async () => {
+      const { host, players } = await dealtDualRoom();
+      const goldIds = new Set(
+        (await hostHands(host))
+          .filter((entry) => entry.isGoldBaby)
+          .map((entry) => entry.playerId),
+      );
+      expect(goldIds.size).toBeGreaterThanOrEqual(1);
+      expect(goldIds.size).toBeLessThanOrEqual(2);
+
+      for (const player of players) {
+        const id = (await player.resumePlayerRoom())?.player.id ?? '';
+        expect((await handOf(player)).goldBabyNotice).toBe('none');
+        await player.runPlayerCommand({ type: 'confirmHand', upperIndex: 0 });
+        expect((await handOf(player)).goldBabyNotice).toBe(
+          goldIds.has(id) ? 'pending' : 'none',
+        );
+
+        const viewBefore = await (players[0] as RoomGateway).resumePlayerRoom();
+        if (goldIds.has(id)) {
+          await player.runPlayerCommand({ type: 'acknowledgeGoldBaby' });
+          expect((await handOf(player)).goldBabyNotice).toBe('acknowledged');
+        } else {
+          await expectCode(
+            player.runPlayerCommand({ type: 'acknowledgeGoldBaby' }),
+            'INVALID_PHASE',
+          );
+        }
+        // Not even the version moves, or it would give the gold baby away.
+        expect(await (players[0] as RoomGateway).resumePlayerRoom()).toEqual(
+          viewBefore,
+        );
+      }
+    });
+
+    it('双身份：玩家的房间信息里没有任何牌，也不提金宝宝', async () => {
+      const { players } = await dealtDualRoom();
+      const view = JSON.stringify(
+        await (players[0] as RoomGateway).resumePlayerRoom(),
+      );
+      for (const role of FIRST_DUAL_BOARD.roles) {
+        expect(view).not.toContain(role.name);
+        expect(view).not.toContain(`"${role.id}"`);
+      }
+      expect(view.toLowerCase()).not.toContain('gold');
+      expect(view).not.toContain('玩家2');
+    });
+
+    it('双身份的操作不能用在单身份房间', async () => {
+      const { players } = await dealtRoom();
+      await expectCode(
+        (players[0] as RoomGateway).runPlayerCommand({
+          type: 'confirmHand',
+          upperIndex: 0,
+        }),
+        'IDENTITY_NOT_READY',
+      );
     });
   });
 }

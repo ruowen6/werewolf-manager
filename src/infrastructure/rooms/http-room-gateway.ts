@@ -4,9 +4,10 @@ import {
   type RoomErrorCode,
 } from '../../domain/rooms/errors';
 import type {
-  HostIdentityEntry,
+  HostIdentities,
   HostRoomView,
   PlayerRoomView,
+  PrivateHand,
   PrivateIdentity,
   RoomGateway,
   RoomListener,
@@ -222,7 +223,7 @@ export function createHttpRoomGateway({
     },
 
     async getAllIdentities() {
-      const { identities } = await call<{ identities: HostIdentityEntry[] }>(
+      const { identities } = await call<{ identities: HostIdentities }>(
         'GET',
         'host/identities',
         { role: 'host' },
@@ -270,11 +271,9 @@ export function createHttpRoomGateway({
     },
 
     async getMyIdentity() {
-      const { identity } = await call<{ identity: PrivateIdentity }>(
-        'POST',
-        'player/identity',
-        { role: 'player' },
-      );
+      const { identity } = await call<{
+        identity: PrivateIdentity | PrivateHand;
+      }>('POST', 'player/identity', { role: 'player' });
       return identity;
     },
   };

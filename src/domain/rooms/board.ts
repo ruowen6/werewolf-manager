@@ -29,17 +29,39 @@ export interface RuleChoiceField {
   options: readonly RuleChoiceOption[];
 }
 
-export interface HostConfigurationSetup {
-  defaultPlayerCount: number;
+export interface DualBoardSetup {
+  name: string;
+  /** Everyone at the table, including the host. */
+  participantCount: number;
+  hostSeat: number;
   roles: readonly RoleCatalogEntry[];
   ruleFields: readonly RuleChoiceField[];
 }
 
-export interface BoardConfiguration {
+export interface HostConfigurationSetup {
+  defaultPlayerCount: number;
+  roles: readonly RoleCatalogEntry[];
+  ruleFields: readonly RuleChoiceField[];
+  dual: DualBoardSetup;
+}
+
+export type GameMode = 'single' | 'dual';
+
+export interface SingleBoardConfiguration {
+  mode: 'single';
   playerCount: number;
   roleCounts: Readonly<Record<string, number>>;
   ruleSelections: Readonly<Record<string, string>>;
 }
+
+/** Only the first fixed board exists, so there are no counts to choose. */
+export interface DualBoardConfiguration {
+  mode: 'dual';
+  ruleSelections: Readonly<Record<string, string>>;
+}
+
+export type BoardConfiguration =
+  SingleBoardConfiguration | DualBoardConfiguration;
 
 export type BoardProblem =
   | 'PLAYER_COUNT_OUT_OF_RANGE'
@@ -55,6 +77,20 @@ export function countRoles(
   return Object.values(roleCounts).reduce((total, count) => total + count, 0);
 }
 
+/** Every field needs one of its own options, and nothing else may be sent. */
+function hasValidSelections(
+  selections: Readonly<Record<string, string>>,
+  fields: readonly RuleChoiceField[],
+): boolean {
+  const fieldIds = new Set(fields.map((field) => field.id));
+  return (
+    Object.keys(selections).every((fieldId) => fieldIds.has(fieldId)) &&
+    fields.every((field) =>
+      field.options.some((option) => option.value === selections[field.id]),
+    )
+  );
+}
+
 /**
  * Only the confirmed limits are enforced: 7–13 players, one card per player and
  * at least one card of the werewolf faction. The same role may repeat.
@@ -63,6 +99,12 @@ export function findBoardProblem(
   board: BoardConfiguration,
   setup: HostConfigurationSetup,
 ): BoardProblem | null {
+  if (board.mode === 'dual') {
+    return hasValidSelections(board.ruleSelections, setup.dual.ruleFields)
+      ? null
+      : 'INVALID_RULE_SELECTION';
+  }
+
   if (
     !Number.isInteger(board.playerCount) ||
     board.playerCount < MIN_PLAYER_COUNT ||
@@ -86,16 +128,7 @@ export function findBoardProblem(
   }
   if (werewolves === 0) return 'NO_WEREWOLF';
 
-  const fieldIds = new Set(setup.ruleFields.map((field) => field.id));
-  const hasUnknownField = Object.keys(board.ruleSelections).some(
-    (fieldId) => !fieldIds.has(fieldId),
-  );
-  const hasInvalidChoice = setup.ruleFields.some(
-    (field) =>
-      !field.options.some(
-        (option) => option.value === board.ruleSelections[field.id],
-      ),
-  );
-
-  return hasUnknownField || hasInvalidChoice ? 'INVALID_RULE_SELECTION' : null;
+  return hasValidSelections(board.ruleSelections, setup.ruleFields)
+    ? null
+    : 'INVALID_RULE_SELECTION';
 }

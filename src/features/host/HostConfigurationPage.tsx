@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 
 import { PageCard } from '../../components/PageCard';
 import { RoleGlyph } from '../../components/ProductGlyph';
@@ -7,18 +7,20 @@ import {
   findBoardProblem,
   MAX_PLAYER_COUNT,
   MIN_PLAYER_COUNT,
-  type BoardConfiguration,
+  type SingleBoardConfiguration,
   type HostConfigurationSetup,
   type RoleCatalogEntry,
   type RoleLibraryGroup,
   type RuleChoiceField,
 } from '../../domain/rooms/board';
 import { RoleCardButton } from './RoleCardButton';
+import { RuleChoice } from './RuleChoice';
 
 interface HostConfigurationPageProps {
   setup: HostConfigurationSetup;
   isCreating: boolean;
-  onCreateRoom: (board: BoardConfiguration) => void;
+  modeSelector: ReactNode;
+  onCreateRoom: (board: SingleBoardConfiguration) => void;
 }
 
 const PLAYER_COUNTS = [7, 8, 9, 10, 11, 12, 13] as const;
@@ -49,44 +51,6 @@ function getDefaultRuleSelections(
     selections[field.id] = field.defaultValue;
     return selections;
   }, {});
-}
-
-function RuleChoice({
-  field,
-  selectedValue,
-  onChange,
-}: {
-  field: RuleChoiceField;
-  selectedValue: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <fieldset className="rule-choice">
-      <legend>{field.label}</legend>
-      <p>{field.description}</p>
-      <span className="rule-source">来源：{field.sourceRuleId}</span>
-      <div className="rule-option-grid">
-        {field.options.map((option) => (
-          <label
-            className={selectedValue === option.value ? 'is-selected' : ''}
-            key={option.value}
-          >
-            <input
-              type="radio"
-              name={field.id}
-              value={option.value}
-              checked={selectedValue === option.value}
-              onChange={() => onChange(option.value)}
-            />
-            <span>
-              <strong>{option.label}</strong>
-              <small>{option.description}</small>
-            </span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
 }
 
 function RuleCluster({
@@ -154,6 +118,7 @@ function RuleCluster({
 export function HostConfigurationPage({
   setup,
   isCreating,
+  modeSelector,
   onCreateRoom,
 }: HostConfigurationPageProps) {
   const [playerCount, setPlayerCount] = useState(setup.defaultPlayerCount);
@@ -173,8 +138,8 @@ export function HostConfigurationPage({
   const [openRuleClusters, setOpenRuleClusters] = useState<
     Record<string, boolean>
   >({ general: true });
-  const board = useMemo<BoardConfiguration>(
-    () => ({ playerCount, roleCounts, ruleSelections }),
+  const board = useMemo<SingleBoardConfiguration>(
+    () => ({ mode: 'single', playerCount, roleCounts, ruleSelections }),
     [playerCount, roleCounts, ruleSelections],
   );
   const totalRoleCount = countRoles(roleCounts);
@@ -253,6 +218,7 @@ export function HostConfigurationPage({
         <span className="demo-badge">草稿规则</span>
         <span>单身份 · ruleset-v1</span>
       </div>
+      {modeSelector}
 
       <section
         id="zone-player-count"

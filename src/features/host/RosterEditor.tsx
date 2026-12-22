@@ -9,7 +9,7 @@ import type { HostRoomPlayer } from '../../domain/rooms/gateway';
 
 interface RosterEditorProps {
   players: readonly HostRoomPlayer[];
-  playerCount: number;
+  seats: readonly number[];
   isBusy: boolean;
   onMove: (player: HostRoomPlayer, seatNumber: number) => void;
   onRemove: (player: HostRoomPlayer) => void;
@@ -17,7 +17,7 @@ interface RosterEditorProps {
 
 export function RosterEditor({
   players,
-  playerCount,
+  seats,
   isBusy,
   onMove,
   onRemove,
@@ -68,6 +68,9 @@ export function RosterEditor({
     });
   }, [players]);
 
+  const firstSeat = seats[0] ?? 1;
+  const lastSeat = seats.at(-1) ?? firstSeat;
+
   function move(player: HostRoomPlayer, seatNumber: number) {
     if (isBusy || seatNumber === player.seatNumber) return;
     previousPositions.current = new Map(
@@ -88,12 +91,11 @@ export function RosterEditor({
     if (
       !/^\d+$/.test(value) ||
       !Number.isInteger(seatNumber) ||
-      seatNumber < 1 ||
-      seatNumber > playerCount
+      !seats.includes(seatNumber)
     ) {
       setSeatError({
         playerId: player.id,
-        message: `请输入 1 到 ${playerCount} 之间的整数。`,
+        message: `请输入 ${firstSeat} 到 ${lastSeat} 之间的整数。`,
       });
       return;
     }
@@ -136,8 +138,6 @@ export function RosterEditor({
     }
     if (drag && shouldMove) move(drag.player, drag.seat);
   }
-
-  const seats = Array.from({ length: playerCount }, (_, index) => index + 1);
 
   return (
     <ol
@@ -195,8 +195,8 @@ export function RosterEditor({
                 id={`seat-${player.id}`}
                 type="number"
                 inputMode="numeric"
-                min={1}
-                max={playerCount}
+                min={firstSeat}
+                max={lastSeat}
                 step={1}
                 value={
                   seatDraft?.playerId === player.id
@@ -254,7 +254,7 @@ export function RosterEditor({
               <button
                 type="button"
                 aria-label={`上移${player.nickname}`}
-                disabled={isBusy || seatNumber === 1}
+                disabled={isBusy || seatNumber === firstSeat}
                 onClick={() => move(player, seatNumber - 1)}
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -264,7 +264,7 @@ export function RosterEditor({
               <button
                 type="button"
                 aria-label={`下移${player.nickname}`}
-                disabled={isBusy || seatNumber === playerCount}
+                disabled={isBusy || seatNumber === lastSeat}
                 onClick={() => move(player, seatNumber + 1)}
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true">

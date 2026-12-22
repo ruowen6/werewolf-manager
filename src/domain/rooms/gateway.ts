@@ -1,5 +1,7 @@
+import type { HandIndex } from '../dual/hands';
 import type {
   BoardConfiguration,
+  GameMode,
   HostConfigurationSetup,
   RoleLibraryGroup,
 } from './board';
@@ -15,6 +17,8 @@ export interface RoomPlayer {
 export interface HostRoomPlayer extends RoomPlayer {
   isDemo: boolean;
   hasViewedIdentity: boolean;
+  /** Always false in single identity games. */
+  hasConfirmedHand: boolean;
 }
 
 export interface ConfigurationRoleSummary {
@@ -33,8 +37,10 @@ export interface HostRoomView {
   version: number;
   demoPlayersEnabled: boolean;
   configuration: {
-    mode: 'single';
+    mode: GameMode;
+    /** Players who join by code. The host is not counted. */
     playerCount: number;
+    playerSeats: readonly number[];
     roles: readonly ConfigurationRoleSummary[];
   };
   players: readonly HostRoomPlayer[];
@@ -44,17 +50,39 @@ export interface PlayerRoomView {
   code: string;
   phase: RoomPhase;
   version: number;
+  mode: GameMode;
   playerCount: number;
+  playerSeats: readonly number[];
   joinedCount: number;
+  confirmedCount: number;
+  hasConfirmedHand: boolean;
   occupiedSeats: readonly number[];
   player: RoomPlayer;
 }
 
 export interface PrivateIdentity {
+  mode: 'single';
   name: string;
   factionLabel: string;
   skillSummary: string;
   publicNotes: readonly string[];
+}
+
+export interface PrivateCard {
+  name: string;
+  factionLabel: string;
+  summary: string;
+  description: string;
+}
+
+export interface PrivateHand {
+  mode: 'dual';
+  cards: readonly [PrivateCard, PrivateCard];
+  upperIndex: HandIndex;
+  isConfirmed: boolean;
+  belongsToWerewolves: boolean;
+  /** Stays `none` until the order is confirmed. */
+  goldBabyNotice: 'none' | 'pending' | 'acknowledged';
 }
 
 export interface HostIdentityEntry {
@@ -65,6 +93,30 @@ export interface HostIdentityEntry {
   group: RoleLibraryGroup;
   factionLabel: string;
 }
+
+export interface HostCardEntry {
+  name: string;
+  group: RoleLibraryGroup;
+}
+
+export interface HostHandEntry {
+  playerId: string;
+  nickname: string;
+  seatNumber: number;
+  upper: HostCardEntry;
+  lower: HostCardEntry;
+  isConfirmed: boolean;
+  isGoldBaby: boolean;
+}
+
+export type HostIdentities =
+  | { mode: 'single'; entries: readonly HostIdentityEntry[] }
+  | {
+      mode: 'dual';
+      hostSeat: number;
+      hostCard: HostCardEntry;
+      entries: readonly HostHandEntry[];
+    };
 
 export interface JoinRoomInput {
   roomCode: string;
@@ -81,7 +133,11 @@ export type HostCommand =
   | { type: 'closeRoom' };
 
 export type PlayerCommand =
-  { type: 'takeSeat'; seatNumber: number } | { type: 'leaveRoom' };
+  | { type: 'takeSeat'; seatNumber: number }
+  | { type: 'leaveRoom' }
+  | { type: 'confirmHand'; upperIndex: HandIndex }
+  | { type: 'reopenHand' }
+  | { type: 'acknowledgeGoldBaby' };
 
 export interface IdempotentOptions {
   /** Defaults to a fresh key per call; retries of one call reuse its key. */
@@ -119,7 +175,7 @@ export interface RoomGateway {
     command: HostCommand,
     options: HostCommandOptions,
   ): Promise<HostRoomView>;
-  getAllIdentities(): Promise<readonly HostIdentityEntry[]>;
+  getAllIdentities(): Promise<HostIdentities>;
 
   joinRoom(
     input: JoinRoomInput,
@@ -132,5 +188,5 @@ export interface RoomGateway {
     command: PlayerCommand,
     options?: IdempotentOptions,
   ): Promise<PlayerRoomView | null>;
-  getMyIdentity(): Promise<PrivateIdentity>;
+  getMyIdentity(): Promise<PrivateIdentity | PrivateHand>;
 }

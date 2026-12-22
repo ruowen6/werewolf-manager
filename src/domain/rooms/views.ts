@@ -1,18 +1,46 @@
+import {
+  belongsToWerewolves,
+  getDualCard,
+  getDualCardGroup,
+  type DualHandState,
+} from '../dual/hands';
 import type { HostConfigurationSetup, RoleCatalogEntry } from './board';
 import { RoomError } from './errors';
 import type {
-  HostIdentityEntry,
+  HostCardEntry,
+  HostIdentities,
   HostRoomView,
   PlayerRoomView,
+  PrivateCard,
+  PrivateHand,
   PrivateIdentity,
 } from './gateway';
-import { getPlayer, type RoomState } from './room';
+import {
+  getHand,
+  getPlayer,
+  getPlayerSeats,
+  isGoldBabyHand,
+  type RoomState,
+} from './room';
 
 const FACTION_LABELS = {
   villager: '好人阵营 · 村民',
   god: '好人阵营 · 神职',
   werewolf: '狼人阵营',
 } as const;
+
+const DUAL_GROUP_LABELS = {
+  villager: '好人 · 平民牌',
+  god: '好人 · 神职牌',
+  werewolf: '狼人牌',
+} as const;
+
+function hasConfirmedHand(room: RoomState, playerId: string): boolean {
+  return (
+    room.deal?.mode === 'dual' &&
+    room.deal.hands[playerId]?.isConfirmed === true
+  );
+}
 
 /**
  * The host view is polled while the phone lies on the table, so it says whether
@@ -23,22 +51,33 @@ export function toHostRoomView(
   setup: HostConfigurationSetup,
   options: { demoPlayersEnabled: boolean },
 ): HostRoomView {
+  const { board } = room;
+  const playerSeats = getPlayerSeats(board);
+  const catalog = board.mode === 'dual' ? setup.dual.roles : setup.roles;
+
   return {
     code: room.code,
     phase: room.phase,
     version: room.version,
     demoPlayersEnabled: options.demoPlayersEnabled,
     configuration: {
-      mode: 'single',
-      playerCount: room.board.playerCount,
-      roles: setup.roles.flatMap((role) => {
-        const count = room.board.roleCounts[role.id] ?? 0;
+      mode: board.mode,
+      playerCount: playerSeats.length,
+      playerSeats,
+      roles: catalog.flatMap((role) => {
+        const count =
+          board.mode === 'dual'
+            ? role.defaultCount
+            : (board.roleCounts[role.id] ?? 0);
         return count > 0
           ? [
               {
                 roleId: role.id,
                 name: role.name,
-                group: role.group,
+                group:
+                  board.mode === 'dual'
+                    ? getDualCardGroup(role.id, board)
+                    : role.group,
                 symbol: role.symbol,
                 summary: role.summary,
                 description: role.description,
@@ -56,6 +95,7 @@ export function toHostRoomView(
         seatNumber: player.seatNumber,
         isDemo: player.isDemo,
         hasViewedIdentity: player.hasViewedIdentity,
+        hasConfirmedHand: hasConfirmedHand(room, player.id),
       })),
   };
 }
@@ -69,12 +109,19 @@ export function toPlayerRoomView(
   playerId: string,
 ): PlayerRoomView {
   const player = getPlayer(room, playerId);
+  const playerSeats = getPlayerSeats(room.board);
   return {
     code: room.code,
     phase: room.phase,
     version: room.version,
-    playerCount: room.board.playerCount,
+    mode: room.board.mode,
+    playerCount: playerSeats.length,
+    playerSeats,
     joinedCount: room.players.length,
+    confirmedCount: room.players.filter((other) =>
+      hasConfirmedHand(room, other.id),
+    ).length,
+    hasConfirmedHand: hasConfirmedHand(room, playerId),
     occupiedSeats: room.players
       .map((other) => other.seatNumber)
       .sort((first, second) => first - second),
@@ -91,19 +138,58 @@ function getAssignedRole(
   playerId: string,
   setup: HostConfigurationSetup,
 ): RoleCatalogEntry {
-  const roleId = room.assignments?.[playerId];
+  const roleId =
+    room.deal?.mode === 'single' ? room.deal.roles[playerId] : undefined;
   const role = setup.roles.find((candidate) => candidate.id === roleId);
   if (!role) throw new RoomError('IDENTITY_NOT_READY');
   return role;
+}
+
+function toPrivateCard(room: RoomState, cardId: string): PrivateCard {
+  const card = getDualCard(cardId);
+  const group =
+    room.board.mode === 'dual'
+      ? getDualCardGroup(cardId, room.board)
+      : card.group;
+  return {
+    name: card.name,
+    factionLabel: DUAL_GROUP_LABELS[group],
+    summary: card.summary,
+    description: card.description,
+  };
+}
+
+function toPrivateHand(room: RoomState, hand: DualHandState): PrivateHand {
+  return {
+    mode: 'dual',
+    cards: [
+      toPrivateCard(room, hand.cardIds[0]),
+      toPrivateCard(room, hand.cardIds[1]),
+    ],
+    upperIndex: hand.upperIndex,
+    isConfirmed: hand.isConfirmed,
+    belongsToWerewolves: belongsToWerewolves(hand.cardIds),
+    goldBabyNotice:
+      !hand.isConfirmed || !isGoldBabyHand(room, hand)
+        ? 'none'
+        : hand.hasAcknowledgedGoldBaby
+          ? 'acknowledged'
+          : 'pending',
+  };
 }
 
 export function toPrivateIdentity(
   room: RoomState,
   playerId: string,
   setup: HostConfigurationSetup,
-): PrivateIdentity {
+): PrivateIdentity | PrivateHand {
+  if (room.board.mode === 'dual') {
+    return toPrivateHand(room, getHand(room, playerId));
+  }
+
   const role = getAssignedRole(room, playerId, setup);
   return {
+    mode: 'single',
     name: role.name,
     factionLabel: FACTION_LABELS[role.group],
     skillSummary: role.summary,
@@ -111,13 +197,43 @@ export function toPrivateIdentity(
   };
 }
 
-export function toHostIdentityList(
+export function toHostIdentities(
   room: RoomState,
   setup: HostConfigurationSetup,
-): HostIdentityEntry[] {
-  return [...room.players]
-    .sort((first, second) => first.seatNumber - second.seatNumber)
-    .map((player) => {
+): HostIdentities {
+  const players = [...room.players].sort(
+    (first, second) => first.seatNumber - second.seatNumber,
+  );
+  const { board, deal } = room;
+
+  if (board.mode === 'dual') {
+    if (deal?.mode !== 'dual') throw new RoomError('IDENTITY_NOT_READY');
+    const toCard = (cardId: string): HostCardEntry => ({
+      name: getDualCard(cardId).name,
+      group: getDualCardGroup(cardId, board),
+    });
+    return {
+      mode: 'dual',
+      hostSeat: setup.dual.hostSeat,
+      hostCard: toCard(deal.hostCardId),
+      entries: players.map((player) => {
+        const hand = getHand(room, player.id);
+        return {
+          playerId: player.id,
+          nickname: player.nickname,
+          seatNumber: player.seatNumber,
+          upper: toCard(hand.cardIds[hand.upperIndex]),
+          lower: toCard(hand.cardIds[hand.upperIndex === 0 ? 1 : 0]),
+          isConfirmed: hand.isConfirmed,
+          isGoldBaby: isGoldBabyHand(room, hand),
+        };
+      }),
+    };
+  }
+
+  return {
+    mode: 'single',
+    entries: players.map((player) => {
       const role = getAssignedRole(room, player.id, setup);
       return {
         playerId: player.id,
@@ -127,5 +243,6 @@ export function toHostIdentityList(
         group: role.group,
         factionLabel: FACTION_LABELS[role.group],
       };
-    });
+    }),
+  };
 }

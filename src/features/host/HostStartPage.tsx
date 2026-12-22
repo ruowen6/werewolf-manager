@@ -6,6 +6,7 @@ import { PageCard } from '../../components/PageCard';
 import { ZoneNavigation } from '../../components/ZoneNavigation';
 import type {
   BoardConfiguration,
+  GameMode,
   HostConfigurationSetup,
 } from '../../domain/rooms/board';
 import type { HostCommand, HostRoomView } from '../../domain/rooms/gateway';
@@ -14,6 +15,8 @@ import {
   getErrorMessage,
   getMessageForCode,
 } from '../rooms/room-error-messages';
+import { DualConfigurationPage } from './DualConfigurationPage';
+import { GameModeSelector } from './GameModeSelector';
 import { HostConfigurationPage } from './HostConfigurationPage';
 import { HostRoomPage } from './HostRoomPage';
 
@@ -21,6 +24,11 @@ const HOST_CONFIGURATION_ZONES = [
   { id: 'zone-player-count', label: '选择人数' },
   { id: 'zone-role-library', label: '角色库' },
   { id: 'zone-rules', label: '地方规则' },
+] as const;
+
+const DUAL_CONFIGURATION_ZONES = [
+  { id: 'zone-dual-board', label: '固定板子' },
+  { id: 'zone-dual-rules', label: '本局规则' },
 ] as const;
 
 const HOST_ROOM_ZONES = [
@@ -49,6 +57,7 @@ function keepNewest(
 export function HostStartPage() {
   const gateway = useRoomGateway();
   const [setup, setSetup] = useState<HostConfigurationSetup | null>(null);
+  const [mode, setMode] = useState<GameMode>('dual');
   const [room, setRoom] = useState<HostRoomView | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isBusy, setIsBusy] = useState(false);
@@ -64,6 +73,8 @@ export function HostStartPage() {
         if (!isCurrent) return;
         setSetup(configuration);
         setRoom(openRoom);
+        // Closing the room should lead back to the settings it came from.
+        if (openRoom) setMode(openRoom.configuration.mode);
       })
       .catch((error: unknown) => {
         if (isCurrent) setErrorMessage(getErrorMessage(error));
@@ -170,18 +181,32 @@ export function HostStartPage() {
         roomCode={room?.code}
         zones={
           !room
-            ? HOST_CONFIGURATION_ZONES
-            : room.phase === 'dealt'
+            ? mode === 'dual'
+              ? DUAL_CONFIGURATION_ZONES
+              : HOST_CONFIGURATION_ZONES
+            : room.phase === 'dealt' || room.phase === 'arranged'
               ? DEALT_ROOM_ZONES
               : HOST_ROOM_ZONES
         }
       />
       <div className="configuration-mount" hidden={Boolean(room)}>
-        <HostConfigurationPage
-          setup={setup}
-          isCreating={isBusy}
-          onCreateRoom={(board) => void createRoom(board)}
-        />
+        {/* Both stay mounted so that switching keeps the choices. */}
+        <div hidden={mode !== 'dual'}>
+          <DualConfigurationPage
+            setup={setup}
+            isCreating={isBusy}
+            modeSelector={<GameModeSelector mode={mode} onChange={setMode} />}
+            onCreateRoom={(board) => void createRoom(board)}
+          />
+        </div>
+        <div hidden={mode !== 'single'}>
+          <HostConfigurationPage
+            setup={setup}
+            isCreating={isBusy}
+            modeSelector={<GameModeSelector mode={mode} onChange={setMode} />}
+            onCreateRoom={(board) => void createRoom(board)}
+          />
+        </div>
       </div>
       {room ? (
         <HostRoomPage

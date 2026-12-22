@@ -2,7 +2,10 @@ import {
   RoomService,
   type SecureRandomSource,
 } from '../application/room-service';
-import type { BoardConfiguration } from '../domain/rooms/board';
+import type {
+  DualBoardConfiguration,
+  SingleBoardConfiguration,
+} from '../domain/rooms/board';
 import type { RoomGateway } from '../domain/rooms/gateway';
 import { DRAFT_BOARD_SETUP } from '../domain/rules/draft-board-setup';
 import { secureRandom } from '../infrastructure/random/secure-random';
@@ -16,7 +19,8 @@ import { createRoomApi } from '../server/room-api';
 
 export const TEST_POLL_INTERVAL_MS = 10;
 
-export const TEST_BOARD: BoardConfiguration = {
+export const TEST_BOARD: SingleBoardConfiguration = {
+  mode: 'single',
   playerCount: 9,
   roleCounts: {
     villager: 3,
@@ -28,6 +32,16 @@ export const TEST_BOARD: BoardConfiguration = {
   },
   ruleSelections: Object.fromEntries(
     DRAFT_BOARD_SETUP.ruleFields.map((field) => [field.id, field.defaultValue]),
+  ),
+};
+
+export const TEST_DUAL_BOARD: DualBoardConfiguration = {
+  mode: 'dual',
+  ruleSelections: Object.fromEntries(
+    DRAFT_BOARD_SETUP.dual.ruleFields.map((field) => [
+      field.id,
+      field.defaultValue,
+    ]),
   ),
 };
 

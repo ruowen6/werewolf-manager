@@ -7,28 +7,33 @@ import type { RandomSource } from '../domain/rooms/dealing';
 import { RoomError, type RoomErrorCode } from '../domain/rooms/errors';
 import type {
   HostCommand,
-  HostIdentityEntry,
+  HostIdentities,
   HostRoomView,
   JoinRoomInput,
   PlayerCommand,
   PlayerRoomView,
+  PrivateHand,
   PrivateIdentity,
 } from '../domain/rooms/gateway';
 import {
+  acknowledgeGoldBaby,
   addPlayer,
   closeRoom,
+  confirmHand,
   dealRoles,
+  getPlayerSeats,
   lockRoster,
   markIdentityViewed,
   openRoom,
   relocatePlayer,
   removePlayer,
+  reopenHand,
   takeSeat,
   unlockRoster,
   type RoomState,
 } from '../domain/rooms/room';
 import {
-  toHostIdentityList,
+  toHostIdentities,
   toHostRoomView,
   toPlayerRoomView,
   toPrivateIdentity,
@@ -165,8 +170,8 @@ export class RoomService {
     return this.#hostView(record.state);
   }
 
-  getAllIdentities(credential: string): HostIdentityEntry[] {
-    return toHostIdentityList(this.#requireHost(credential).state, this.#setup);
+  getAllIdentities(credential: string): HostIdentities {
+    return toHostIdentities(this.#requireHost(credential).state, this.#setup);
   }
 
   joinRoom(
@@ -219,17 +224,34 @@ export class RoomService {
     if (repeated) {
       this.#requireSameCommand(repeated, fingerprint);
     } else {
-      record.state = takeSeat(record.state, playerId, command.seatNumber);
+      record.state = this.#applyPlayerCommand(record.state, playerId, command);
       record.commands.set(key, { fingerprint });
     }
     return toPlayerRoomView(record.state, playerId);
   }
 
-  revealMyIdentity(credential: string): PrivateIdentity {
+  revealMyIdentity(credential: string): PrivateIdentity | PrivateHand {
     const { record, playerId } = this.#requirePlayer(credential);
     const identity = toPrivateIdentity(record.state, playerId, this.#setup);
     record.state = markIdentityViewed(record.state, playerId);
     return identity;
+  }
+
+  #applyPlayerCommand(
+    state: RoomState,
+    playerId: string,
+    command: Exclude<PlayerCommand, { type: 'leaveRoom' }>,
+  ): RoomState {
+    switch (command.type) {
+      case 'takeSeat':
+        return takeSeat(state, playerId, command.seatNumber);
+      case 'confirmHand':
+        return confirmHand(state, playerId, command.upperIndex);
+      case 'reopenHand':
+        return reopenHand(state, playerId);
+      case 'acknowledgeGoldBaby':
+        return acknowledgeGoldBaby(state, playerId);
+    }
   }
 
   #applyHostCommand(state: RoomState, command: HostCommand): RoomState {
@@ -256,6 +278,7 @@ export class RoomService {
       throw new RoomError('DEMO_PLAYERS_DISABLED');
     }
 
+    const capacity = getPlayerSeats(state.board).length;
     let filled = state;
     do {
       const nickname =
@@ -265,7 +288,7 @@ export class RoomService {
         nickname: nickname as string,
         isDemo: true,
       });
-    } while (filled.players.length < filled.board.playerCount);
+    } while (filled.players.length < capacity);
     return filled;
   }
 

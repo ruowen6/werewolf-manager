@@ -20,6 +20,12 @@ const ROLE_GROUP_LABELS: readonly { id: RoleLibraryGroup; label: string }[] = [
   { id: 'werewolf', label: '狼人阵营' },
 ];
 
+const DUAL_GROUP_LABELS: Record<RoleLibraryGroup, string> = {
+  villager: '平民牌',
+  god: '神职牌',
+  werewolf: '狼人牌',
+};
+
 type PendingConfirmation =
   | { type: 'deal' }
   | { type: 'close' }
@@ -34,6 +40,20 @@ interface HostRoomPageProps {
 }
 
 function getHeading(room: HostRoomView) {
+  if (room.phase === 'arranged') {
+    return {
+      status: '上下牌已确认',
+      title: '全员准备好了',
+      description: '每位玩家都已经确认上下牌，现在不能再调整。',
+    };
+  }
+  if (room.phase === 'dealt' && room.configuration.mode === 'dual') {
+    return {
+      status: '正在排上下牌',
+      title: '等待玩家排牌',
+      description: '每位玩家看牌后决定哪张在上、哪张在下。全员确认后自动锁定。',
+    };
+  }
   if (room.phase === 'dealt') {
     return {
       status: '身份已发放',
@@ -67,7 +87,9 @@ export function HostRoomPage({
   const [confirmation, setConfirmation] = useState<PendingConfirmation | null>(
     null,
   );
-  const { roles, playerCount } = room.configuration;
+  const { mode, roles, playerCount, playerSeats } = room.configuration;
+  const isDual = mode === 'dual';
+  const isDealt = room.phase === 'dealt' || room.phase === 'arranged';
   const selectedRole = roles.find((role) => role.roleId === selectedRoleId);
   const heading = getHeading(room);
   const missingCount = playerCount - room.players.length;
@@ -75,6 +97,15 @@ export function HostRoomPage({
   const viewedCount = realPlayers.filter(
     (player) => player.hasViewedIdentity,
   ).length;
+  const confirmedCount = room.players.filter(
+    (player) => player.hasConfirmedHand,
+  ).length;
+
+  function getPlayerState(player: HostRoomPlayer): string {
+    if (!isDealt) return '已加入';
+    if (player.hasConfirmedHand) return '已确认';
+    return player.hasViewedIdentity ? '已看牌' : '未看牌';
+  }
 
   async function copyRoomCode() {
     if (!navigator.clipboard?.writeText) {
@@ -161,7 +192,7 @@ export function HostRoomPage({
         </p>
       </section>
 
-      {room.phase === 'dealt' ? <HostIdentityTable /> : null}
+      {isDealt ? <HostIdentityTable version={room.version} /> : null}
 
       <section
         id="zone-room-players"
@@ -174,6 +205,19 @@ export function HostRoomPage({
             {room.players.length} / {playerCount} 人
           </span>
         </div>
+
+        {isDual ? (
+          <p className="host-seat-note">
+            <span className="seat-number">
+              <strong>1</strong>
+              <small>号</small>
+            </span>
+            <span className="room-player-name">
+              <strong>上帝（你）</strong>
+              <small>固定座位，参与游戏并持一张牌</small>
+            </span>
+          </p>
+        ) : null}
 
         {room.phase === 'lobby' ? (
           <>
@@ -188,7 +232,7 @@ export function HostRoomPage({
             </p>
             <RosterEditor
               players={room.players}
-              playerCount={playerCount}
+              seats={playerSeats}
               isBusy={isBusy}
               onMove={(player, seatNumber) =>
                 void movePlayer(player, seatNumber)
@@ -223,11 +267,7 @@ export function HostRoomPage({
                     <svg viewBox="0 0 20 20" aria-hidden="true">
                       <path d="m4 10 4 4 8-8" />
                     </svg>
-                    {room.phase === 'locked'
-                      ? '已加入'
-                      : player.hasViewedIdentity
-                        ? '已看牌'
-                        : '未看牌'}
+                    {getPlayerState(player)}
                   </span>
                 )}
               </li>
@@ -243,7 +283,9 @@ export function HostRoomPage({
       >
         <h2 id="room-role-summary">身份牌摘要</h2>
         <p className="section-description">
-          本局使用的板子，点击角色卡查看说明。
+          {isDual
+            ? '第一套固定板，共 13 张牌。点击角色卡查看说明。'
+            : '本局使用的板子，点击角色卡查看说明。'}
         </p>
         {ROLE_GROUP_LABELS.map((group) => {
           const groupRoles = roles.filter((role) => role.group === group.id);
@@ -251,7 +293,7 @@ export function HostRoomPage({
 
           return (
             <section className="room-role-group" key={group.id}>
-              <h3>{group.label}</h3>
+              <h3>{isDual ? DUAL_GROUP_LABELS[group.id] : group.label}</h3>
               <ul className="role-card-grid role-summary-card-grid">
                 {groupRoles.map((role) => (
                   <li
@@ -323,12 +365,14 @@ export function HostRoomPage({
             </button>
           </>
         ) : null}
-        {room.phase === 'dealt' ? (
+        {isDealt ? (
           <div>
             <strong>
-              {realPlayers.length > 0
-                ? `已看牌 ${viewedCount} / ${realPlayers.length} 人`
-                : '身份已经发放'}
+              {isDual
+                ? `已确认上下牌 ${confirmedCount} / ${playerCount} 人`
+                : realPlayers.length > 0
+                  ? `已看牌 ${viewedCount} / ${realPlayers.length} 人`
+                  : '身份已经发放'}
             </strong>
             <span>正式的夜间流程还在开发，本版本到发牌为止。</span>
           </div>
@@ -394,7 +438,9 @@ export function HostRoomPage({
           onConfirm={() => void confirmPending()}
         >
           {confirmation.type === 'deal'
-            ? '身份会随机发给每位玩家。发牌后不能解除锁定，也不能重新发牌。'
+            ? isDual
+              ? '你会得到一张牌，其他玩家各得两张。发牌后不能解除锁定，也不能重新发牌。'
+              : '身份会随机发给每位玩家。发牌后不能解除锁定，也不能重新发牌。'
             : confirmation.type === 'close'
               ? '所有玩家都会离开，名单和身份会立即删除。板子配置会保留在这个页面。'
               : '座位会空出来。对方需要重新输入房间号才能加入。'}

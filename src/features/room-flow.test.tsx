@@ -38,6 +38,7 @@ async function runAsHost(host: RoomGateway, command: HostCommand) {
 
 async function openHostConfiguration(gateway?: RoomGateway) {
   renderRoute('/host', gateway);
+  fireEvent.click(await screen.findByRole('radio', { name: /^单身份/ }));
   await screen.findByRole('heading', { name: '配置游戏' });
 }
 
@@ -85,7 +86,8 @@ async function joinDealtRoom() {
   await runAsHost(joined.host, { type: 'dealRoles' });
   await screen.findByRole('heading', { name: '1 号，准备看牌' });
   const identities = await joined.host.getAllIdentities();
-  const roleName = identities[0]?.roleName ?? '';
+  const roleName =
+    identities.mode === 'single' ? (identities.entries[0]?.roleName ?? '') : '';
   const role = DRAFT_BOARD_SETUP.roles.find(({ name }) => name === roleName);
   return { ...joined, roleName, skillSummary: role?.summary ?? '' };
 }
@@ -101,8 +103,9 @@ describe('上帝流程', () => {
     fireEvent.click(screen.getByRole('link', { name: /我是上帝/ }));
 
     expect(
-      await screen.findByRole('heading', { name: '配置游戏' }),
+      await screen.findByRole('heading', { name: '配置双身份' }),
     ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: /^单身份/ }));
     expect(
       screen.getByRole('heading', { name: '选择人数' }),
     ).toBeInTheDocument();
@@ -307,7 +310,12 @@ describe('上帝流程', () => {
       (element) => element.textContent,
     );
     const identities = await gateway.getAllIdentities();
-    expect(shown).toEqual(identities.map((entry) => entry.roleName));
+    expect(identities.mode).toBe('single');
+    expect(shown).toEqual(
+      identities.mode === 'single'
+        ? identities.entries.map((entry) => entry.roleName)
+        : [],
+    );
 
     act(() => {
       window.dispatchEvent(new Event('blur'));
@@ -331,12 +339,22 @@ describe('上帝流程', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('刷新后上帝回到原房间', async () => {
+  it('刷新后上帝回到原房间，解散后回到同一种玩法的配置', async () => {
     const { gateway, roomCode } = await createHostRoom();
     cleanup();
     renderRoute('/host', gateway);
     expect(
       await screen.findByText(roomCode, { selector: '.room-code' }),
+    ).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: '解散房间并返回配置' }));
+    fireEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: '解散房间',
+      }),
+    );
+    expect(
+      await screen.findByRole('heading', { name: '配置游戏' }),
     ).toBeVisible();
   });
 

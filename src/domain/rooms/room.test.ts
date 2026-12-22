@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { TEST_BOARD } from '../../test/room-backend';
 import { DRAFT_BOARD_SETUP } from '../rules/draft-board-setup';
-import { findBoardProblem, type BoardConfiguration } from './board';
+import { findBoardProblem, type SingleBoardConfiguration } from './board';
 import { buildDeck, shuffle, type RandomSource } from './dealing';
 import type { RoomErrorCode } from './errors';
 import {
@@ -30,7 +30,9 @@ function seededRandom(seed: number): RandomSource {
   };
 }
 
-function board(patch: Partial<BoardConfiguration>): BoardConfiguration {
+function board(
+  patch: Partial<SingleBoardConfiguration>,
+): SingleBoardConfiguration {
   return { ...TEST_BOARD, ...patch };
 }
 
@@ -45,6 +47,11 @@ function roomWith(playerCount: number): RoomState {
       expiresAt: 1,
     }),
   );
+}
+
+function rolesOf(room: RoomState): Record<string, string> {
+  if (room.deal?.mode !== 'single') throw new Error('not dealt');
+  return { ...room.deal.roles };
 }
 
 function seatsOf(room: RoomState): Record<string, number> {
@@ -153,19 +160,19 @@ describe('名单与座位', () => {
 describe('发牌', () => {
   it('发出的牌与板子完全一致，每人一张', () => {
     const dealt = dealRoles(lockRoster(roomWith(9)), seededRandom(7));
-    expect(Object.keys(dealt.assignments ?? {})).toHaveLength(9);
-    expect(Object.values(dealt.assignments ?? {}).sort()).toEqual(
+    expect(Object.keys(rolesOf(dealt))).toHaveLength(9);
+    expect(Object.values(rolesOf(dealt)).sort()).toEqual(
       buildDeck(TEST_BOARD.roleCounts).sort(),
     );
   });
 
   it('相同随机源可以重现，不同随机源结果不同', () => {
     const locked = lockRoster(roomWith(9));
-    expect(dealRoles(locked, seededRandom(7)).assignments).toEqual(
-      dealRoles(locked, seededRandom(7)).assignments,
+    expect(dealRoles(locked, seededRandom(7)).deal).toEqual(
+      dealRoles(locked, seededRandom(7)).deal,
     );
-    expect(dealRoles(locked, seededRandom(7)).assignments).not.toEqual(
-      dealRoles(locked, seededRandom(99)).assignments,
+    expect(dealRoles(locked, seededRandom(7)).deal).not.toEqual(
+      dealRoles(locked, seededRandom(99)).deal,
     );
   });
 
@@ -193,7 +200,7 @@ describe('发牌', () => {
 
   it('关闭房间会丢弃身份', () => {
     const dealt = dealRoles(lockRoster(roomWith(9)), seededRandom(1));
-    expect(closeRoom(dealt).assignments).toBeNull();
+    expect(closeRoom(dealt).deal).toBeNull();
   });
 });
 
@@ -218,15 +225,15 @@ describe('视图隔离', () => {
     });
     const players = JSON.stringify(view.players);
     for (const word of roleWords) expect(players).not.toContain(word);
-    expect(view).not.toHaveProperty('assignments');
+    expect(view).not.toHaveProperty('deal');
   });
 
   it('玩家只能得到自己的身份', () => {
     const identity = toPrivateIdentity(dealt, 'p1', DRAFT_BOARD_SETUP);
     const role = DRAFT_BOARD_SETUP.roles.find(
-      (candidate) => candidate.id === dealt.assignments?.p1,
+      (candidate) => candidate.id === rolesOf(dealt).p1,
     );
-    expect(identity.name).toBe(role?.name);
+    expect(identity).toMatchObject({ mode: 'single', name: role?.name });
   });
 
   it('发牌前没有身份可看', () => {

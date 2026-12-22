@@ -3,9 +3,10 @@ import { Link } from 'react-router-dom';
 
 import { PageCard } from '../../components/PageCard';
 import { ZoneNavigation } from '../../components/ZoneNavigation';
-import type { PlayerRoomView } from '../../domain/rooms/gateway';
+import type { PlayerCommand, PlayerRoomView } from '../../domain/rooms/gateway';
 import { ConfirmDialog } from '../rooms/ConfirmDialog';
 import { getErrorMessage } from '../rooms/room-error-messages';
+import { DualHandCard } from './DualHandCard';
 import { IdentityRevealCard } from './IdentityRevealCard';
 
 const LOBBY_ZONES = [
@@ -23,12 +24,31 @@ const DEALT_ZONES = [
 interface PlayerRoomPageProps {
   room: PlayerRoomView;
   isOnline: boolean;
-  onTakeSeat: (seatNumber: number) => Promise<void>;
+  /** Rejects with a RoomError when the command was refused. */
+  onCommand: (command: PlayerCommand) => Promise<void>;
   onLeave: () => Promise<void>;
 }
 
 function getPhaseCopy(room: PlayerRoomView) {
   const seat = room.player.seatNumber;
+  if (room.phase === 'arranged') {
+    return {
+      title: `${seat} 号，准备好了`,
+      description: '所有玩家都已确认上下牌，现在不能再调整。',
+      status: '上下牌已确认',
+    };
+  }
+  if (room.phase === 'dealt' && room.mode === 'dual') {
+    return {
+      title: room.hasConfirmedHand
+        ? `${seat} 号，等待其他玩家`
+        : `${seat} 号，请排上下牌`,
+      description: room.hasConfirmedHand
+        ? '你已经确认。所有人确认之前，还可以重新调整。'
+        : '你有两张牌。避开旁观视线，看牌后决定哪张在上。',
+      status: `已确认 ${room.confirmedCount}/${room.playerCount}`,
+    };
+  }
   if (room.phase === 'dealt') {
     return {
       title: `${seat} 号，准备看牌`,
@@ -52,17 +72,18 @@ function getPhaseCopy(room: PlayerRoomView) {
 
 function SeatForm({
   room,
-  onTakeSeat,
-}: Pick<PlayerRoomPageProps, 'room' | 'onTakeSeat'>) {
+  onCommand,
+}: Pick<PlayerRoomPageProps, 'room' | 'onCommand'>) {
   const currentSeat = room.player.seatNumber;
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
-  const freeSeats = Array.from(
-    { length: room.playerCount },
-    (_, index) => index + 1,
-  ).filter((seatNumber) => !room.occupiedSeats.includes(seatNumber));
+  const firstSeat = room.playerSeats[0] ?? 1;
+  const lastSeat = room.playerSeats.at(-1) ?? firstSeat;
+  const freeSeats = room.playerSeats.filter(
+    (seatNumber) => !room.occupiedSeats.includes(seatNumber),
+  );
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -73,17 +94,16 @@ function SeatForm({
     if (
       !/^\d+$/.test(value) ||
       !Number.isInteger(nextSeat) ||
-      nextSeat < 1 ||
-      nextSeat > room.playerCount
+      !room.playerSeats.includes(nextSeat)
     ) {
-      setError(`请输入 1 到 ${room.playerCount} 之间的整数。`);
+      setError(`请输入 ${firstSeat} 到 ${lastSeat} 之间的整数。`);
       return;
     }
 
     setError('');
     setIsUpdating(true);
     try {
-      await onTakeSeat(nextSeat);
+      await onCommand({ type: 'takeSeat', seatNumber: nextSeat });
       setDraft(null);
       setMessage(`座位号已调整为 ${nextSeat} 号。`);
     } catch (reason) {
@@ -113,8 +133,8 @@ function SeatForm({
           id="player-seat-number"
           type="number"
           inputMode="numeric"
-          min={1}
-          max={room.playerCount}
+          min={firstSeat}
+          max={lastSeat}
           step={1}
           value={draft ?? String(currentSeat)}
           aria-invalid={Boolean(error)}
@@ -159,18 +179,18 @@ function SeatForm({
 export function PlayerRoomPage({
   room,
   isOnline,
-  onTakeSeat,
+  onCommand,
   onLeave,
 }: PlayerRoomPageProps) {
   const [isLeaving, setIsLeaving] = useState(false);
   const [leaveError, setLeaveError] = useState('');
   const copy = getPhaseCopy(room);
-  const zones =
-    room.phase === 'dealt'
-      ? DEALT_ZONES
-      : room.phase === 'locked'
-        ? LOCKED_ZONES
-        : LOBBY_ZONES;
+  const isDealt = room.phase === 'dealt' || room.phase === 'arranged';
+  const zones = isDealt
+    ? DEALT_ZONES
+    : room.phase === 'locked'
+      ? LOCKED_ZONES
+      : LOBBY_ZONES;
 
   async function confirmLeave() {
     setIsLeaving(false);
@@ -216,12 +236,19 @@ export function PlayerRoomPage({
         </dl>
 
         {room.phase === 'lobby' ? (
-          <SeatForm room={room} onTakeSeat={onTakeSeat} />
+          <SeatForm room={room} onCommand={onCommand} />
         ) : null}
 
-        {room.phase === 'dealt' ? (
+        {isDealt ? (
           <div id="zone-player-identity">
-            <IdentityRevealCard />
+            {room.mode === 'dual' ? (
+              <DualHandCard
+                canChange={room.phase === 'dealt'}
+                onCommand={onCommand}
+              />
+            ) : (
+              <IdentityRevealCard />
+            )}
           </div>
         ) : null}
 

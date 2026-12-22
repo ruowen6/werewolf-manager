@@ -4894,3 +4894,168 @@ button[aria-expanded='true'] > .collapsible-chevron {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.65rem;
 }
+
+/* Dual identity: mode choice, host seat, two cards and gold babies */
+.game-mode-selector {
+  margin-bottom: 1.5rem;
+}
+
+.game-mode-selector .rule-option-grid {
+  margin-top: 0.35rem;
+}
+
+.host-seat-note {
+  display: grid;
+  grid-template-columns: 2.85rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0.85rem 0;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid #424774;
+  border-radius: 0.95rem;
+  background: #1f2348;
+}
+
+.host-identity-list--dual .host-hand {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.host-hand-card {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid #424774;
+  border-radius: 0.8rem;
+  background: #1b1f42;
+}
+
+.host-hand-card > small {
+  color: #a9adcf;
+  font-size: 0.72rem;
+  font-weight: 750;
+}
+
+.host-hand-card[data-group='werewolf'] {
+  border-color: color-mix(in srgb, var(--danger) 55%, #424774);
+}
+
+.host-hand-card[data-group='werewolf'] .host-identity-role {
+  color: var(--danger);
+}
+
+.gold-baby-badge {
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--warning);
+  border-radius: 999px;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 12%, #1b1f42);
+  font-size: 0.74rem;
+  font-weight: 850;
+}
+
+.gold-baby-notice {
+  margin: 1rem 0;
+  padding: 1.1rem;
+  border: 2px solid var(--warning);
+  border-radius: 1.1rem;
+  background: color-mix(in srgb, var(--warning) 12%, #1b1f42);
+}
+
+.gold-baby-notice h2 {
+  margin: 0;
+  color: var(--warning);
+  font-size: 1.25rem;
+}
+
+.gold-baby-notice p {
+  margin: 0.6rem 0 1rem;
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+
+.dual-hand-camp {
+  margin: 1rem 0 0.85rem;
+  font-size: 0.92rem;
+  font-weight: 750;
+  line-height: 1.5;
+}
+
+.dual-hand {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dual-hand-card {
+  padding: 0.9rem;
+  border: 1px solid #4b5490;
+  border-radius: 1.1rem;
+  text-align: left;
+  background: rgb(18 22 52 / 55%);
+}
+
+.dual-hand-card p {
+  margin: 0.5rem 0 0;
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
+.dual-hand-card .dual-hand-card__position {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.dual-hand-card__position strong {
+  color: var(--accent);
+  font-size: 0.95rem;
+}
+
+.dual-hand-card__position small,
+.dual-hand-card__role small,
+.dual-hand-card .dual-hand-card__details {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.dual-hand-card__role {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin-top: 0.6rem;
+}
+
+.dual-hand-card__role > span:last-child {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.dual-hand-card .identity-role-glyph {
+  width: 3.6rem;
+  height: 3.6rem;
+  flex: 0 0 3.6rem;
+  margin: 0;
+}
+
+.dual-hand-card .identity-role-glyph .role-glyph {
+  width: 2.4rem;
+  height: 2.4rem;
+}
+
+.dual-hand-card .role-name {
+  margin: 0;
+  font-size: 1.45rem;
+}
+
+.dual-hand-actions {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 1.1rem;
+}

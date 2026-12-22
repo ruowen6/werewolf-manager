@@ -1,3 +1,4 @@
+import { FIRST_DUAL_BOARD } from '../dual/first-board';
 import type { HostConfigurationSetup } from '../rooms/board';
 
 /**
@@ -6,6 +7,7 @@ import type { HostConfigurationSetup } from '../rooms/board';
  * the selected options are stored without affecting any result yet.
  */
 export const DRAFT_BOARD_SETUP: HostConfigurationSetup = {
+  dual: FIRST_DUAL_BOARD,
   defaultPlayerCount: 9,
   roles: [
     {

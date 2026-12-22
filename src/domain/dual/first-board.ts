@@ -1,0 +1,173 @@
+import type { DualBoardSetup } from '../rooms/board';
+
+export const GOLD_BABY_LIMIT_FIELD = 'gold-baby-limit';
+export const IDIOT_GROUP_FIELD = 'idiot-group';
+
+/**
+ * The first fixed board: the host plays from seat 1 with a single card and six
+ * players hold two each. Card IDs match wwolf-timesaver, whose dual identity
+ * rules this follows; wording there marked as undecided is left out here.
+ */
+export const FIRST_DUAL_BOARD: DualBoardSetup = {
+  name: '第一套固定板',
+  participantCount: 7,
+  hostSeat: 1,
+  roles: [
+    {
+      id: 'wolf_king',
+      name: '狼王',
+      group: 'werewolf',
+      symbol: '♛',
+      summary: '参与狼队，并可能在符合条件的死亡后开枪。',
+      description:
+        '每晚与狼队一起行动。死亡后是否可以开枪，取决于死亡原因和本局配置。',
+      defaultCount: 1,
+    },
+    {
+      id: 'wolf',
+      name: '普狼',
+      group: 'werewolf',
+      symbol: '🐺',
+      summary: '生效时参与狼队行动，每夜由狼队选择一个目标。',
+      description: '只有当前生效的普狼参与狼队睁眼。狼队可以主动空刀。',
+      defaultCount: 1,
+    },
+    {
+      id: 'hidden_wolf',
+      name: '隐狼',
+      group: 'werewolf',
+      symbol: '🌫️',
+      summary: '查验恒为好人；其余狼牌全部出局后获得带刀状态。',
+      description:
+        '隐狼知道其他狼人是谁，但不参加普通狼刀。其他狼牌全部出局后，隐狼才能带刀。',
+      defaultCount: 1,
+    },
+    {
+      id: 'seer',
+      name: '预言家',
+      group: 'god',
+      symbol: '🔮',
+      summary: '查验目标当前生效的身份。',
+      description: '每晚可以查验一名玩家。查验隐狼时，阵营结果始终为好人。',
+      defaultCount: 1,
+    },
+    {
+      id: 'witch',
+      name: '女巫',
+      group: 'god',
+      symbol: '⚗️',
+      summary: '可以使用一瓶解药和一瓶毒药。',
+      description: '解药和毒药各一瓶，属于这张女巫牌。上下两张牌不共享资源。',
+      defaultCount: 1,
+    },
+    {
+      id: 'hunter',
+      name: '猎人',
+      group: 'god',
+      symbol: '🏹',
+      summary: '符合条件地死亡时可以选择开枪。',
+      description: '死亡后是否可以开枪取决于死亡原因。取得资格后仍可以放弃。',
+      defaultCount: 1,
+    },
+    {
+      id: 'elder',
+      name: '禁言长老',
+      group: 'villager',
+      symbol: '🤫',
+      summary: '夜间选择一名玩家，次日禁言。',
+      description: '属于平民类别。不能连续两夜禁言同一名玩家。',
+      defaultCount: 1,
+    },
+    {
+      id: 'crow',
+      name: '乌鸦',
+      group: 'villager',
+      symbol: '🐦‍⬛',
+      summary: '夜间标记一名玩家，影响次日投票。',
+      description:
+        '被标记的玩家在下一个白天的放逐投票中额外增加一票。不能连续两夜标记同一名玩家。',
+      defaultCount: 1,
+    },
+    {
+      id: 'gravedigger',
+      name: '守墓人',
+      group: 'villager',
+      symbol: '🪦',
+      summary: '得知上一个白天被放逐身份的好坏。',
+      description: '从第二夜起，得知上一个白天被放逐的身份属于好人还是狼人。',
+      defaultCount: 1,
+    },
+    {
+      id: 'sequence_prince',
+      name: '定序王子',
+      group: 'villager',
+      symbol: '⏳',
+      summary: '每局一次，要求重新进行放逐投票。',
+      description:
+        '白天首次放逐投票结束后可以翻牌，退回投票前重新投票，并额外发言一次。',
+      defaultCount: 1,
+    },
+    {
+      id: 'bomb',
+      name: '炸弹人',
+      group: 'villager',
+      symbol: '💣',
+      summary: '被投票出局后，次日炸死投票给自己的玩家。',
+      description: '爆炸命中这些玩家次日白天当前生效的身份，她们属于同时死亡。',
+      defaultCount: 1,
+    },
+    {
+      id: 'idiot',
+      name: '白痴',
+      group: 'villager',
+      symbol: '🃏',
+      summary: '被投票出局时可以翻牌免疫，之后失去投票权。',
+      description: '翻牌后仍可发言，但不能投票。因其他原因死亡时不能发动。',
+      defaultCount: 1,
+    },
+    {
+      id: 'old_rogue',
+      name: '老流氓',
+      group: 'villager',
+      symbol: '🎲',
+      summary: '免疫狼美人魅惑，被毒杀或射杀后延迟死亡。',
+      description: '被毒杀或射杀后，到第二天发言结束才死亡。',
+      defaultCount: 1,
+    },
+  ],
+  ruleFields: [
+    {
+      id: GOLD_BABY_LIMIT_FIELD,
+      label: '金宝宝数量上限',
+      description:
+        '两张都是平民牌的玩家是金宝宝。系统保证至少 1 名；超过上限时，会在玩家看牌之前自动重抽。',
+      sourceRuleId: '双身份规则 11.5',
+      defaultValue: '2',
+      options: [
+        { value: '1', label: '最多 1 名', description: '正好 1 名金宝宝。' },
+        { value: '2', label: '最多 2 名', description: '1 到 2 名金宝宝。' },
+        {
+          value: '3',
+          label: '最多 3 名',
+          description: '7 张平民牌最多组成 3 名，等于不限制。',
+        },
+      ],
+    },
+    {
+      id: IDIOT_GROUP_FIELD,
+      label: '白痴的类别',
+      description: '决定白痴能否组成金宝宝，不影响她的好人阵营。',
+      sourceRuleId: '双身份规则 11.5',
+      relatedRoleId: 'idiot',
+      defaultValue: 'villager',
+      options: [
+        {
+          value: 'villager',
+          label: '平民',
+          description: '可以和另一张平民牌组成金宝宝。',
+        },
+        { value: 'god', label: '神职', description: '不能组成金宝宝。' },
+      ],
+    },
+  ],
+};

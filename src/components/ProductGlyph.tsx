@@ -97,7 +97,53 @@ export function RoleGlyph({ roleName }: { roleName: string }) {
 
   return (
     <svg className="role-glyph" viewBox="0 0 64 64" aria-hidden="true">
-      {key.includes('守卫') || key.includes('guard') ? (
+      {key.includes('隐狼') ? (
+        <>
+          <path d="m10 17 14 7 8-13 8 13 14-7-5 21c-2 11-8 18-17 18s-15-7-17-18l-5-21Z" />
+          <path d="M16 34h32M20 34c0 8 10 8 12 0 2 8 12 8 12 0M27 49h10" />
+        </>
+      ) : key.includes('禁言') ? (
+        <>
+          <path d="M12 14h40v28H32L20 54V42h-8V14Z" />
+          <path d="m24 21 16 14m0-14L24 35" />
+        </>
+      ) : key.includes('乌鸦') ? (
+        <>
+          <path d="M8 26c8-12 22-14 30-6l12 2-8 6c0 14-10 22-24 20l-8 8 2-14c-4-4-5-10-4-16Z" />
+          <path d="M22 30c6 0 11 3 13 9M27 48v8m7-10v10" />
+          <circle cx="37" cy="25" r="1.5" />
+        </>
+      ) : key.includes('守墓') ? (
+        <>
+          <path d="M18 54V26c0-9 6-15 14-15s14 6 14 15v28M10 54h44" />
+          <path d="M32 21v16M26 27h12" />
+        </>
+      ) : key.includes('定序') ? (
+        <>
+          <path d="M18 9h28M18 55h28M22 9v9c0 7 20 14 20 28v9M42 9v9c0 7-20 14-20 28v9" />
+          <path d="M28 49h8" />
+        </>
+      ) : key.includes('炸弹') ? (
+        <>
+          <circle cx="28" cy="38" r="17" />
+          <path d="m40 26 6-6m0 0c3-5 7-5 9-2M20 33c1-4 4-6 8-6" />
+          <path d="M52 8v5m7 3h-5" />
+        </>
+      ) : key.includes('白痴') ? (
+        <>
+          <path d="M12 40c-6-12 0-22 10-20 2-8 18-8 20 0 10-2 16 8 10 20" />
+          <path d="M12 40h40l-4 13H16l-4-13ZM22 20l10 20 10-20" />
+        </>
+      ) : key.includes('老流氓') ? (
+        <>
+          <rect x="11" y="11" width="42" height="42" rx="10" />
+          <circle cx="23" cy="23" r="2.5" />
+          <circle cx="41" cy="41" r="2.5" />
+          <circle cx="32" cy="32" r="2.5" />
+          <circle cx="41" cy="23" r="2.5" />
+          <circle cx="23" cy="41" r="2.5" />
+        </>
+      ) : key.includes('守卫') || key.includes('guard') ? (
         <>
           <path d="M32 7 52 15v15c0 14-8 23-20 29-12-6-20-15-20-29V15l20-8Z" />
           <path d="M32 20v25M22 31h20" />
@@ -125,7 +171,9 @@ export function RoleGlyph({ roleName }: { roleName: string }) {
           <path d="m10 21 12 9 10-17 10 17 12-9-5 25H15l-5-25Z" />
           <path d="M16 46h32v8H16zM24 38h16" />
         </>
-      ) : key.includes('狼人') || key.includes('wolf') ? (
+      ) : key.includes('狼人') ||
+        key.includes('普狼') ||
+        key.includes('wolf') ? (
         <>
           <path d="m10 17 14 7 8-13 8 13 14-7-5 21c-2 11-8 18-17 18s-15-7-17-18l-5-21Z" />
           <path d="m22 36 6 3m14-3-6 3M27 47h10" />

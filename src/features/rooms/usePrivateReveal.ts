@@ -54,6 +54,18 @@ export function usePrivateReveal<T>({
     }
   }, [hide, load, revealedMessage]);
 
+  /** Replaces what is shown; does nothing while covered. */
+  const refresh = useCallback(async () => {
+    const request = activeRequest.current;
+    if (request === 0) return;
+    try {
+      const loaded = await load();
+      if (activeRequest.current === request) setContent(loaded);
+    } catch (error) {
+      if (activeRequest.current === request) hide(getErrorMessage(error));
+    }
+  }, [hide, load]);
+
   const isRevealed = content !== null;
 
   useEffect(() => {
@@ -82,5 +94,5 @@ export function usePrivateReveal<T>({
     };
   }, [hide]);
 
-  return { content, isLoading, message, reveal, hide };
+  return { content, isLoading, message, reveal, refresh, hide };
 }

@@ -10,12 +10,18 @@ const idempotencyKey = z.string().min(8).max(128);
 const seatNumber = z.number().int();
 const playerId = z.string().min(1).max(128);
 
+const ruleSelections = z.record(z.string().max(64), z.string().max(64));
+
 const createRoomBody = z.strictObject({
-  board: z.strictObject({
-    playerCount: z.number().int(),
-    roleCounts: z.record(z.string().max(64), z.number().int()),
-    ruleSelections: z.record(z.string().max(64), z.string().max(64)),
-  }),
+  board: z.discriminatedUnion('mode', [
+    z.strictObject({
+      mode: z.literal('single'),
+      playerCount: z.number().int(),
+      roleCounts: z.record(z.string().max(64), z.number().int()),
+      ruleSelections,
+    }),
+    z.strictObject({ mode: z.literal('dual'), ruleSelections }),
+  ]),
   idempotencyKey,
 });
 
@@ -47,6 +53,12 @@ const playerCommandBody = z.strictObject({
   command: z.discriminatedUnion('type', [
     z.strictObject({ type: z.literal('takeSeat'), seatNumber }),
     z.strictObject({ type: z.literal('leaveRoom') }),
+    z.strictObject({
+      type: z.literal('confirmHand'),
+      upperIndex: z.union([z.literal(0), z.literal(1)]),
+    }),
+    z.strictObject({ type: z.literal('reopenHand') }),
+    z.strictObject({ type: z.literal('acknowledgeGoldBaby') }),
   ]),
   idempotencyKey,
 });

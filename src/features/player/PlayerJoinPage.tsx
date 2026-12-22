@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 
 import { useRoomGateway } from '../../app/RoomGatewayProvider';
 import { PageCard } from '../../components/PageCard';
-import type { PlayerRoomView } from '../../domain/rooms/gateway';
+import type { PlayerCommand, PlayerRoomView } from '../../domain/rooms/gateway';
 import { MAX_NICKNAME_LENGTH } from '../../domain/rooms/room';
 import {
   getErrorMessage,
@@ -110,11 +110,8 @@ export function PlayerJoinPage() {
     }
   }
 
-  async function takeSeat(seatNumber: number) {
-    const next = await gateway.runPlayerCommand({
-      type: 'takeSeat',
-      seatNumber,
-    });
+  async function runCommand(command: PlayerCommand) {
+    const next = await gateway.runPlayerCommand(command);
     if (next) setRoom((current) => keepNewest(current, next));
   }
 
@@ -139,7 +136,7 @@ export function PlayerJoinPage() {
       <PlayerRoomPage
         room={room}
         isOnline={isOnline}
-        onTakeSeat={takeSeat}
+        onCommand={runCommand}
         onLeave={leaveRoom}
       />
     );

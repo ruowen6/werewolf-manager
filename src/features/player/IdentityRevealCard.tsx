@@ -23,7 +23,7 @@ export function IdentityRevealCard() {
     timeoutMessage: '展示已超时，身份已自动隐藏。',
   });
 
-  if (!identity) {
+  if (identity?.mode !== 'single') {
     return (
       <section
         className="identity-card identity-card--covered"

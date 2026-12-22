@@ -1,3 +1,11 @@
+import { FIRST_DUAL_BOARD } from '../dual/first-board';
+import {
+  dealDualHands,
+  isGoldBaby,
+  type DualDeal,
+  type DualHandState,
+  type HandIndex,
+} from '../dual/hands';
 import { countRoles, type BoardConfiguration } from './board';
 import { buildDeck, shuffle, type RandomSource } from './dealing';
 import { RoomError } from './errors';
@@ -6,9 +14,14 @@ export const MAX_NICKNAME_LENGTH = 12;
 
 /**
  * `lobby` accepts joins and seat changes, `locked` freezes the roster but can be
- * undone, and `dealt` is final for this room.
+ * undone, and `dealt` is final for this room. With two cards each, players put
+ * theirs in order while `dealt`; once all have confirmed it becomes `arranged`.
  */
-export type RoomPhase = 'lobby' | 'locked' | 'dealt' | 'closed';
+export type RoomPhase = 'lobby' | 'locked' | 'dealt' | 'arranged' | 'closed';
+
+export type Deal =
+  | { mode: 'single'; roles: Readonly<Record<string, string>> }
+  | ({ mode: 'dual' } & DualDeal);
 
 export interface RoomPlayerState {
   id: string;
@@ -25,8 +38,8 @@ export interface RoomState {
   version: number;
   board: BoardConfiguration;
   players: readonly RoomPlayerState[];
-  /** Private: player ID to role ID. Must never be sent to a player as a whole. */
-  assignments: Readonly<Record<string, string>> | null;
+  /** Private: everyone's cards. Must never be sent to a player as a whole. */
+  deal: Deal | null;
   expiresAt: number;
 }
 
@@ -44,12 +57,18 @@ function requirePhase(room: RoomState, phase: RoomPhase) {
   if (room.phase !== phase) throw new RoomError('INVALID_PHASE');
 }
 
+/** Seats that joining players can take. In dual games the host has seat 1. */
+export function getPlayerSeats(board: BoardConfiguration): number[] {
+  const firstSeat = board.mode === 'dual' ? FIRST_DUAL_BOARD.hostSeat + 1 : 1;
+  const seatCount =
+    board.mode === 'dual'
+      ? FIRST_DUAL_BOARD.participantCount - 1
+      : board.playerCount;
+  return Array.from({ length: seatCount }, (_, index) => firstSeat + index);
+}
+
 function requireSeat(room: RoomState, seatNumber: number) {
-  if (
-    !Number.isInteger(seatNumber) ||
-    seatNumber < 1 ||
-    seatNumber > room.board.playerCount
-  ) {
+  if (!getPlayerSeats(room.board).includes(seatNumber)) {
     throw new RoomError('INVALID_SEAT');
   }
 }
@@ -74,10 +93,9 @@ export function normalizeNickname(nickname: string): string {
 
 function findFreeSeat(room: RoomState): number | undefined {
   const taken = new Set(room.players.map((player) => player.seatNumber));
-  return Array.from(
-    { length: room.board.playerCount },
-    (_, index) => index + 1,
-  ).find((seatNumber) => !taken.has(seatNumber));
+  return getPlayerSeats(room.board).find(
+    (seatNumber) => !taken.has(seatNumber),
+  );
 }
 
 export function openRoom(input: {
@@ -91,7 +109,7 @@ export function openRoom(input: {
     phase: 'lobby',
     version: 1,
     players: [],
-    assignments: null,
+    deal: null,
   };
 }
 
@@ -164,20 +182,17 @@ export function relocatePlayer(
     return withSeat(room, playerId, seatNumber);
   }
 
-  const seats: (string | null)[] = Array.from(
-    { length: room.board.playerCount },
-    () => null,
+  const seatNumbers = getPlayerSeats(room.board);
+  const order = seatNumbers.map(
+    (seat) => room.players.find((other) => other.seatNumber === seat)?.id,
   );
-  room.players.forEach((other) => {
-    seats[other.seatNumber - 1] = other.id;
-  });
-  seats.splice(player.seatNumber - 1, 1);
-  seats.splice(seatNumber - 1, 0, playerId);
+  order.splice(seatNumbers.indexOf(player.seatNumber), 1);
+  order.splice(seatNumbers.indexOf(seatNumber), 0, playerId);
 
   return next(room, {
     players: room.players.map((other) => ({
       ...other,
-      seatNumber: seats.indexOf(other.id) + 1,
+      seatNumber: seatNumbers[order.indexOf(other.id)] as number,
     })),
   });
 }
@@ -192,7 +207,7 @@ export function removePlayer(room: RoomState, playerId: string): RoomState {
 
 export function lockRoster(room: RoomState): RoomState {
   requirePhase(room, 'lobby');
-  if (room.players.length !== room.board.playerCount) {
+  if (room.players.length !== getPlayerSeats(room.board).length) {
     throw new RoomError('ROOM_NOT_FULL');
   }
   return next(room, { phase: 'locked' });
@@ -205,6 +220,27 @@ export function unlockRoster(room: RoomState): RoomState {
 
 export function dealRoles(room: RoomState, random: RandomSource): RoomState {
   requirePhase(room, 'locked');
+  if (room.board.mode === 'dual') {
+    const deal = dealDualHands(
+      room.players.map((player) => player.id),
+      room.board,
+      random,
+    );
+    // Demo players have nobody to choose for them; they keep the dealt order.
+    const demoIds = room.players
+      .filter((player) => player.isDemo)
+      .map((player) => player.id);
+    return withHands(room, {
+      ...deal,
+      hands: Object.fromEntries(
+        Object.entries(deal.hands).map(([playerId, hand]) => [
+          playerId,
+          { ...hand, isConfirmed: demoIds.includes(playerId) },
+        ]),
+      ),
+    });
+  }
+
   if (countRoles(room.board.roleCounts) !== room.players.length) {
     throw new RoomError('INVALID_BOARD');
   }
@@ -212,10 +248,87 @@ export function dealRoles(room: RoomState, random: RandomSource): RoomState {
   const deck = shuffle(buildDeck(room.board.roleCounts), random);
   return next(room, {
     phase: 'dealt',
-    assignments: Object.fromEntries(
-      room.players.map((player, index) => [player.id, deck[index] as string]),
-    ),
+    deal: {
+      mode: 'single',
+      roles: Object.fromEntries(
+        room.players.map((player, index) => [player.id, deck[index] as string]),
+      ),
+    },
   });
+}
+
+function withHands(room: RoomState, deal: DualDeal): RoomState {
+  const isEveryoneReady = Object.values(deal.hands).every(
+    (hand) => hand.isConfirmed,
+  );
+  return next(room, {
+    phase: isEveryoneReady ? 'arranged' : 'dealt',
+    deal: { mode: 'dual', hostCardId: deal.hostCardId, hands: deal.hands },
+  });
+}
+
+export function getHand(room: RoomState, playerId: string): DualHandState {
+  const hand =
+    room.deal?.mode === 'dual' ? room.deal.hands[playerId] : undefined;
+  if (!hand) throw new RoomError('IDENTITY_NOT_READY');
+  return hand;
+}
+
+function changeHand(
+  room: RoomState,
+  playerId: string,
+  patch: Partial<DualHandState>,
+): RoomState {
+  requirePhase(room, 'dealt');
+  const hand = getHand(room, playerId);
+  const deal = room.deal as DualDeal;
+  return withHands(room, {
+    ...deal,
+    hands: { ...deal.hands, [playerId]: { ...hand, ...patch } },
+  });
+}
+
+/** Puts one of the two cards on top and confirms the order. */
+export function confirmHand(
+  room: RoomState,
+  playerId: string,
+  upperIndex: HandIndex,
+): RoomState {
+  return changeHand(room, playerId, { upperIndex, isConfirmed: true });
+}
+
+/** Possible until the last player has confirmed. */
+export function reopenHand(room: RoomState, playerId: string): RoomState {
+  return changeHand(room, playerId, { isConfirmed: false });
+}
+
+export function isGoldBabyHand(room: RoomState, hand: DualHandState): boolean {
+  return room.board.mode === 'dual' && isGoldBaby(hand.cardIds, room.board);
+}
+
+/**
+ * Deliberately keeps the version. Every player can see it change, so a change
+ * without a visible reason would tell them that somebody is a gold baby.
+ */
+export function acknowledgeGoldBaby(
+  room: RoomState,
+  playerId: string,
+): RoomState {
+  const hand = getHand(room, playerId);
+  if (!hand.isConfirmed || !isGoldBabyHand(room, hand)) {
+    throw new RoomError('INVALID_PHASE');
+  }
+  const deal = room.deal as { mode: 'dual' } & DualDeal;
+  return {
+    ...room,
+    deal: {
+      ...deal,
+      hands: {
+        ...deal.hands,
+        [playerId]: { ...hand, hasAcknowledgedGoldBaby: true },
+      },
+    },
+  };
 }
 
 export function markIdentityViewed(
@@ -233,5 +346,5 @@ export function markIdentityViewed(
 /** Closing also drops the identities so they do not outlive the game. */
 export function closeRoom(room: RoomState): RoomState {
   if (room.phase === 'closed') throw new RoomError('ROOM_CLOSED');
-  return next(room, { phase: 'closed', assignments: null });
+  return next(room, { phase: 'closed', deal: null });
 }
