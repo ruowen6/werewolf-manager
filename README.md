@@ -30,6 +30,7 @@ npm run acceptance
 它会构建项目，在 `127.0.0.1:4178` 启动房间服务，再用 Cloudflare 临时通道生成一个以 `trycloudflare.com` 结尾的网址。用另一台电脑或手机打开即可。
 
 - 需要先把 `cloudflared` 放到 `.tunnel/cloudflared`，这个目录不进 Git。
+- 网址要等几分钟才生效，有时超过十分钟。脚本确认能打开后才显示，等待时不要重新运行，否则可能被 Cloudflare 限流。
 - 网址每次启动都会变。这台电脑要保持开机联网，按 Ctrl+C 停止并清空房间。
 - 房间数据会经过 Cloudflare，拿到网址的人都能打开页面。
 - 只在本机打开时，运行 `npm run acceptance -- --local`。
