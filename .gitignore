@@ -22,7 +22,7 @@ coverage/
 !.vscode/settings.json
 
 ### Docs for stage recording ###
-docs/
+### docs/
 
 ### Logs ###
 *.log
