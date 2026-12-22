@@ -7,9 +7,9 @@ export function HomePage() {
   return (
     <PageCard
       tone="home"
-      eyebrow="可点击 Mock · 演示模式"
+      eyebrow="线下狼人杀 · 上帝助手"
       title="今晚，你坐哪一边？"
-      description="选择身份即可走完模拟建房或私密看牌流程。这里不会创建真实房间。"
+      description="上帝配置板子并创建房间，玩家用房间号加入，在自己的手机上看牌。"
     >
       <nav className="action-stack" aria-label="身份选择">
         <Link className="primary-action" to="/host">
@@ -18,7 +18,7 @@ export function HomePage() {
           </span>
           <span className="action-copy">
             <strong>我是上帝</strong>
-            <small>创建模拟房间</small>
+            <small>配置板子并创建房间</small>
           </span>
           <svg className="action-arrow" viewBox="0 0 24 24" aria-hidden="true">
             <path d="m9 6 6 6-6 6" />
@@ -30,7 +30,7 @@ export function HomePage() {
           </span>
           <span className="action-copy">
             <strong>我是玩家</strong>
-            <small>加入并查看模拟身份</small>
+            <small>加入房间并查看自己的身份</small>
           </span>
           <svg className="action-arrow" viewBox="0 0 24 24" aria-hidden="true">
             <path d="m9 6 6 6-6 6" />

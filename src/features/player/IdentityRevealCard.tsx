@@ -1,71 +1,29 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback } from 'react';
 
+import { useRoomGateway } from '../../app/RoomGatewayProvider';
 import { ProductGlyph, RoleGlyph } from '../../components/ProductGlyph';
-import type { PrivateIdentity } from '../../domain/rooms/gateway';
+import { usePrivateReveal } from '../rooms/usePrivateReveal';
 
 export const IDENTITY_REVEAL_TIMEOUT_MS = 10_000;
 
-interface IdentityRevealCardProps {
-  identity: PrivateIdentity;
-}
+export function IdentityRevealCard() {
+  const gateway = useRoomGateway();
+  const load = useCallback(() => gateway.getMyIdentity(), [gateway]);
+  const {
+    content: identity,
+    isLoading,
+    message,
+    reveal,
+    hide,
+  } = usePrivateReveal({
+    load,
+    timeoutMs: IDENTITY_REVEAL_TIMEOUT_MS,
+    initialMessage: '身份默认遮盖，请确认身边没有其他玩家。',
+    revealedMessage: '身份正在显示，10 秒后会自动隐藏。',
+    timeoutMessage: '展示已超时，身份已自动隐藏。',
+  });
 
-export function IdentityRevealCard({ identity }: IdentityRevealCardProps) {
-  const [isRevealed, setIsRevealed] = useState(false);
-  const [privacyMessage, setPrivacyMessage] = useState(
-    '身份默认遮盖，请确认身边没有其他玩家。',
-  );
-  const isRevealedRef = useRef(false);
-
-  const hideIdentity = useCallback((message: string) => {
-    if (!isRevealedRef.current) {
-      return;
-    }
-
-    isRevealedRef.current = false;
-    setIsRevealed(false);
-    setPrivacyMessage(message);
-  }, []);
-
-  function revealIdentity() {
-    isRevealedRef.current = true;
-    setIsRevealed(true);
-    setPrivacyMessage('身份正在显示，10 秒后会自动隐藏。');
-  }
-
-  useEffect(() => {
-    if (!isRevealed) {
-      return;
-    }
-
-    const timeoutId = window.setTimeout(() => {
-      hideIdentity('展示已超时，身份已自动隐藏。');
-    }, IDENTITY_REVEAL_TIMEOUT_MS);
-
-    return () => window.clearTimeout(timeoutId);
-  }, [hideIdentity, isRevealed]);
-
-  useEffect(() => {
-    function handleVisibilityChange() {
-      if (document.visibilityState === 'hidden') {
-        hideIdentity('页面进入后台，身份已自动隐藏。');
-      }
-    }
-
-    function handleWindowBlur() {
-      hideIdentity('窗口失去焦点，身份已自动隐藏。');
-    }
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('blur', handleWindowBlur);
-
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('blur', handleWindowBlur);
-      isRevealedRef.current = false;
-    };
-  }, [hideIdentity]);
-
-  if (!isRevealed) {
+  if (!identity) {
     return (
       <section
         className="identity-card identity-card--covered"
@@ -80,12 +38,14 @@ export function IdentityRevealCard({ identity }: IdentityRevealCardProps) {
         <button
           className="primary-button full-width"
           type="button"
-          onClick={revealIdentity}
+          disabled={isLoading}
+          aria-busy={isLoading}
+          onClick={() => void reveal()}
         >
-          查看我的身份
+          {isLoading ? '正在读取…' : '查看我的身份'}
         </button>
         <p className="privacy-feedback" aria-live="polite">
-          {privacyMessage}
+          {message}
         </p>
       </section>
     );
@@ -94,10 +54,10 @@ export function IdentityRevealCard({ identity }: IdentityRevealCardProps) {
   return (
     <section
       className="identity-card identity-card--revealed"
-      aria-label="当前模拟身份"
+      aria-label="我的身份"
     >
       <div className="identity-heading">
-        <span className="demo-badge">演示身份</span>
+        <span className="demo-badge">仅自己可见</span>
         <span className="reveal-timer">10 秒后自动隐藏</span>
       </div>
       <span className="identity-role-glyph" aria-hidden="true">
@@ -121,11 +81,10 @@ export function IdentityRevealCard({ identity }: IdentityRevealCardProps) {
         </ul>
       </section>
 
-      <p className="warning-note">演示身份，不代表最终规则。</p>
       <button
         className="secondary-button full-width"
         type="button"
-        onClick={() => hideIdentity('你已主动隐藏身份。')}
+        onClick={() => hide('你已主动隐藏身份。')}
       >
         隐藏身份
       </button>

@@ -1,8 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 
-import type { HostRoomSnapshot } from '../../../domain/rooms/gateway';
-import { MOCK_HOST_ROOM } from '../../../mocks/demo-data';
 import {
   NIGHT_DEMO_PLAYERS,
   NIGHT_DEMO_STEPS,
@@ -99,17 +97,11 @@ function InfoAction({
   );
 }
 
-interface DemoLocationState {
-  room?: HostRoomSnapshot;
-}
-
 export function NightDemoPage({
   steps = NIGHT_DEMO_STEPS,
 }: {
   steps?: readonly NightDemoStep[];
 }) {
-  const location = useLocation();
-  const sourceRoom = (location.state as DemoLocationState | null)?.room;
   const [stepIndex, setStepIndex] = useState(0);
   const [answers, setAnswers] = useState<NightDemoAnswers>(EMPTY_ANSWERS);
   const [repeatKey, setRepeatKey] = useState(0);
@@ -228,11 +220,7 @@ export function NightDemoPage({
         <p>
           当前步骤缺少必要信息。请返回模拟房间后重新进入，页面不会继续显示不完整内容。
         </p>
-        <Link
-          className="night-primary-button"
-          to="/host"
-          state={{ room: sourceRoom ?? MOCK_HOST_ROOM }}
-        >
+        <Link className="night-primary-button" to="/host">
           返回模拟房间
         </Link>
       </main>
@@ -317,11 +305,7 @@ export function NightDemoPage({
   return (
     <div className={`night-demo night-demo--${activeStep.tone}`}>
       <header className="night-demo__topbar">
-        <Link
-          to="/host"
-          state={{ room: sourceRoom ?? MOCK_HOST_ROOM }}
-          aria-label="退出夜间演示并返回模拟房间"
-        >
+        <Link to="/host" aria-label="退出夜间演示并返回模拟房间">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="m15 18-6-6 6-6" />
           </svg>
@@ -569,11 +553,7 @@ export function NightDemoPage({
               <p>
                 演示选择已经完成本轮展示。正式版本会把角色顺序、目标资格与结算结果交给状态机和规则引擎。
               </p>
-              <Link
-                className="night-primary-button"
-                to="/host"
-                state={{ room: sourceRoom ?? MOCK_HOST_ROOM }}
-              >
+              <Link className="night-primary-button" to="/host">
                 返回模拟房间
               </Link>
               <button

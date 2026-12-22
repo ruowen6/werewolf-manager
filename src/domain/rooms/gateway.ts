@@ -1,7 +1,20 @@
+import type {
+  BoardConfiguration,
+  HostConfigurationSetup,
+  RoleLibraryGroup,
+} from './board';
+import type { RoomErrorCode } from './errors';
+import type { RoomPhase } from './room';
+
 export interface RoomPlayer {
   id: string;
   nickname: string;
   seatNumber: number;
+}
+
+export interface HostRoomPlayer extends RoomPlayer {
+  isDemo: boolean;
+  hasViewedIdentity: boolean;
 }
 
 export interface ConfigurationRoleSummary {
@@ -14,62 +27,27 @@ export interface ConfigurationRoleSummary {
   count: number;
 }
 
-export type RoleLibraryGroup = 'villager' | 'god' | 'werewolf';
-
-export interface RoleCatalogEntry {
-  id: string;
-  name: string;
-  group: RoleLibraryGroup;
-  symbol: string;
-  summary: string;
-  description: string;
-  defaultCount: number;
-}
-
-export interface RuleChoiceOption {
-  value: string;
-  label: string;
-  description: string;
-}
-
-export interface RuleChoiceField {
-  id: string;
-  label: string;
-  description: string;
-  sourceRuleId: string;
-  relatedRoleId?: string;
-  defaultValue: string;
-  options: readonly RuleChoiceOption[];
-}
-
-export interface HostConfigurationSetup {
-  defaultPlayerCount: number;
-  roles: readonly RoleCatalogEntry[];
-  ruleFields: readonly RuleChoiceField[];
-  players: readonly RoomPlayer[];
-}
-
-export interface CreateRoomInput {
-  playerCount: number;
-  roleCounts: Readonly<Record<string, number>>;
-  ruleSelections: Readonly<Record<string, string>>;
-  orderedPlayerIds: readonly string[];
-}
-
-export interface GameConfigurationPreview {
-  id: string;
-  name: string;
-  mode: 'single';
-  playerCount: number;
-  roles: readonly ConfigurationRoleSummary[];
-  checks: readonly string[];
-}
-
-export interface HostRoomSnapshot {
+export interface HostRoomView {
   code: string;
-  statusLabel: string;
-  players: readonly RoomPlayer[];
-  configuration: GameConfigurationPreview;
+  phase: RoomPhase;
+  version: number;
+  demoPlayersEnabled: boolean;
+  configuration: {
+    mode: 'single';
+    playerCount: number;
+    roles: readonly ConfigurationRoleSummary[];
+  };
+  players: readonly HostRoomPlayer[];
+}
+
+export interface PlayerRoomView {
+  code: string;
+  phase: RoomPhase;
+  version: number;
+  playerCount: number;
+  joinedCount: number;
+  occupiedSeats: readonly number[];
+  player: RoomPlayer;
 }
 
 export interface PrivateIdentity {
@@ -79,10 +57,13 @@ export interface PrivateIdentity {
   publicNotes: readonly string[];
 }
 
-export interface PlayerRoomSession {
-  roomCode: string;
-  player: RoomPlayer;
-  identity: PrivateIdentity;
+export interface HostIdentityEntry {
+  playerId: string;
+  nickname: string;
+  seatNumber: number;
+  roleName: string;
+  group: RoleLibraryGroup;
+  factionLabel: string;
 }
 
 export interface JoinRoomInput {
@@ -90,19 +71,66 @@ export interface JoinRoomInput {
   nickname: string;
 }
 
-export interface UpdatePlayerSeatInput {
-  roomCode: string;
-  playerId: string;
-  seatNumber: number;
+export type HostCommand =
+  | { type: 'relocatePlayer'; playerId: string; seatNumber: number }
+  | { type: 'removePlayer'; playerId: string }
+  | { type: 'fillDemoPlayers' }
+  | { type: 'lockRoster' }
+  | { type: 'unlockRoster' }
+  | { type: 'dealRoles' }
+  | { type: 'closeRoom' };
+
+export type PlayerCommand =
+  { type: 'takeSeat'; seatNumber: number } | { type: 'leaveRoom' };
+
+export interface IdempotentOptions {
+  /** Defaults to a fresh key per call; retries of one call reuse its key. */
+  idempotencyKey?: string;
 }
 
+export interface HostCommandOptions extends IdempotentOptions {
+  /** The version the host was looking at when they decided. */
+  expectedVersion: number;
+}
+
+export type RoomUpdate<View> =
+  | { type: 'view'; view: View }
+  | { type: 'connection'; status: 'online' | 'offline' }
+  | { type: 'ended'; reason: RoomErrorCode };
+
+export type RoomListener<View> = (update: RoomUpdate<View>) => void;
+
 /**
- * Pages depend on this boundary. A future Supabase adapter can implement the
- * same operations without changing the UI or leaking backend details into it.
+ * One gateway instance represents one device. It keeps that device's host and
+ * player credentials to itself: pages never see them, and they never belong in
+ * URLs, router state or logs. Failures reject with a `RoomError`.
  */
 export interface RoomGateway {
   getHostConfiguration(): Promise<HostConfigurationSetup>;
-  createRoom(input: CreateRoomInput): Promise<HostRoomSnapshot>;
-  joinRoom(input: JoinRoomInput): Promise<PlayerRoomSession>;
-  updatePlayerSeat(input: UpdatePlayerSeatInput): Promise<RoomPlayer>;
+
+  createRoom(
+    board: BoardConfiguration,
+    options?: IdempotentOptions,
+  ): Promise<HostRoomView>;
+  /** Resolves to null when this device does not host an open room. */
+  resumeHostRoom(): Promise<HostRoomView | null>;
+  watchHostRoom(listener: RoomListener<HostRoomView>): () => void;
+  runHostCommand(
+    command: HostCommand,
+    options: HostCommandOptions,
+  ): Promise<HostRoomView>;
+  getAllIdentities(): Promise<readonly HostIdentityEntry[]>;
+
+  joinRoom(
+    input: JoinRoomInput,
+    options?: IdempotentOptions,
+  ): Promise<PlayerRoomView>;
+  /** Resolves to null when this device has no seat in an open room. */
+  resumePlayerRoom(): Promise<PlayerRoomView | null>;
+  watchPlayerRoom(listener: RoomListener<PlayerRoomView>): () => void;
+  runPlayerCommand(
+    command: PlayerCommand,
+    options?: IdempotentOptions,
+  ): Promise<PlayerRoomView | null>;
+  getMyIdentity(): Promise<PrivateIdentity>;
 }

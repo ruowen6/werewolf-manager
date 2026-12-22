@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../../../app/App';
 import { createMemoryAppRouter } from '../../../app/router';
-import { createMockRoomGateway } from '../../../mocks/mock-room-gateway';
+import { createTestBackend } from '../../../test/room-backend';
 import { NightDemoPage } from './NightDemoPage';
 
 beforeEach(() => {
@@ -29,7 +29,7 @@ afterEach(() => {
 function renderRoute(path: string) {
   return render(
     <App
-      gateway={createMockRoomGateway({ delayMs: 0 })}
+      gateway={createTestBackend().createDevice()}
       appRouter={createMemoryAppRouter([path])}
     />,
   );
@@ -84,9 +84,9 @@ function reachResolution() {
 }
 
 describe('上帝夜间演示', () => {
-  it('可以从创建后的模拟房间进入夜间演示', async () => {
+  it('可以从创建后的房间进入夜间演示', async () => {
     renderRoute('/host');
-    await screen.findByRole('heading', { name: '配置模拟游戏' });
+    await screen.findByRole('heading', { name: '配置游戏' });
     fireEvent.click(screen.getByRole('button', { name: '确认配置并创建房间' }));
 
     const entry = await screen.findByRole('link', { name: /开始夜间演示/ });

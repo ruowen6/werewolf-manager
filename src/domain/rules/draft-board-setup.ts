@@ -1,10 +1,11 @@
-import type {
-  HostConfigurationSetup,
-  HostRoomSnapshot,
-  PrivateIdentity,
-} from '../domain/rooms/gateway';
+import type { HostConfigurationSetup } from '../rooms/board';
 
-export const MOCK_HOST_CONFIGURATION: HostConfigurationSetup = {
+/**
+ * Role names, factions and options that docs/ruleset-v1.md already states. The
+ * draft leaves most abilities open, so descriptions only classify each role and
+ * the selected options are stored without affecting any result yet.
+ */
+export const DRAFT_BOARD_SETUP: HostConfigurationSetup = {
   defaultPlayerCount: 9,
   roles: [
     {
@@ -13,8 +14,7 @@ export const MOCK_HOST_CONFIGURATION: HostConfigurationSetup = {
       group: 'villager',
       symbol: '🧑‍🌾',
       summary: '普通民牌',
-      description:
-        '演示中的普通民牌。此处只说明角色分类，具体流程以正式规则集为准。',
+      description: '普通民牌。具体流程以正式规则集为准。',
       defaultCount: 3,
     },
     {
@@ -23,8 +23,7 @@ export const MOCK_HOST_CONFIGURATION: HostConfigurationSetup = {
       group: 'god',
       symbol: '🛡️',
       summary: '保护型神职',
-      description:
-        '演示中的保护型神职。保护目标、限制和结算顺序仍以正式规则集为准。',
+      description: '保护型神职。保护目标、限制和结算顺序仍以正式规则集为准。',
       defaultCount: 0,
     },
     {
@@ -33,7 +32,7 @@ export const MOCK_HOST_CONFIGURATION: HostConfigurationSetup = {
       group: 'god',
       symbol: '🔮',
       summary: '信息型神职',
-      description: '演示中的信息型神职。查验口径和行动顺序仍以正式规则集为准。',
+      description: '信息型神职。查验口径和行动顺序仍以正式规则集为准。',
       defaultCount: 1,
     },
     {
@@ -42,7 +41,7 @@ export const MOCK_HOST_CONFIGURATION: HostConfigurationSetup = {
       group: 'god',
       symbol: '⚗️',
       summary: '药剂型神职',
-      description: '演示中的药剂型神职。用药限制和效果结算仍以正式规则集为准。',
+      description: '药剂型神职。用药限制和效果结算仍以正式规则集为准。',
       defaultCount: 1,
     },
     {
@@ -51,8 +50,7 @@ export const MOCK_HOST_CONFIGURATION: HostConfigurationSetup = {
       group: 'god',
       symbol: '🏹',
       summary: '追击型神职',
-      description:
-        '演示中的追击型神职。技能触发条件与目标限制仍以正式规则集为准。',
+      description: '追击型神职。技能触发条件与目标限制仍以正式规则集为准。',
       defaultCount: 1,
     },
     {
@@ -61,7 +59,7 @@ export const MOCK_HOST_CONFIGURATION: HostConfigurationSetup = {
       group: 'werewolf',
       symbol: '🐺',
       summary: '普通狼牌',
-      description: '演示中的普通狼人牌。行动方式和胜利条件仍以正式规则集为准。',
+      description: '普通狼人牌。行动方式和胜利条件仍以正式规则集为准。',
       defaultCount: 2,
     },
     {
@@ -70,7 +68,7 @@ export const MOCK_HOST_CONFIGURATION: HostConfigurationSetup = {
       group: 'werewolf',
       symbol: '♛',
       summary: '特殊狼牌',
-      description: '演示中的特殊狼人牌。死亡技能和结算限制仍以正式规则集为准。',
+      description: '特殊狼人牌。死亡技能和结算限制仍以正式规则集为准。',
       defaultCount: 1,
     },
   ],
@@ -194,105 +192,5 @@ export const MOCK_HOST_CONFIGURATION: HostConfigurationSetup = {
         },
       ],
     },
-  ],
-  players: [
-    { id: 'demo-player-1', nickname: '小满', seatNumber: 1 },
-    { id: 'demo-player-2', nickname: '阿岚', seatNumber: 2 },
-    { id: 'demo-player-3', nickname: '北北', seatNumber: 3 },
-    { id: 'demo-player-4', nickname: '柚子', seatNumber: 4 },
-    { id: 'demo-player-5', nickname: '小岛', seatNumber: 5 },
-    { id: 'demo-player-6', nickname: '可乐', seatNumber: 6 },
-    { id: 'demo-player-7', nickname: '十七', seatNumber: 7 },
-    { id: 'demo-player-8', nickname: '糯米', seatNumber: 8 },
-    { id: 'demo-player-9', nickname: '山竹', seatNumber: 9 },
-  ],
-};
-
-export const MOCK_HOST_ROOM: HostRoomSnapshot = {
-  code: '728314',
-  statusLabel: '等待配置',
-  players: [...MOCK_HOST_CONFIGURATION.players],
-  configuration: {
-    id: 'demo-single-eight-player',
-    name: '八人演示板子',
-    mode: 'single',
-    playerCount: 9,
-    roles: [
-      {
-        roleId: 'villager',
-        name: '村民',
-        group: 'villager',
-        symbol: '🧑‍🌾',
-        summary: '普通民牌',
-        description:
-          '演示中的普通民牌。此处只说明角色分类，具体流程以正式规则集为准。',
-        count: 3,
-      },
-      {
-        roleId: 'seer',
-        name: '预言家',
-        group: 'god',
-        symbol: '🔮',
-        summary: '信息型神职',
-        description:
-          '演示中的信息型神职。查验口径和行动顺序仍以正式规则集为准。',
-        count: 1,
-      },
-      {
-        roleId: 'witch',
-        name: '女巫',
-        group: 'god',
-        symbol: '⚗️',
-        summary: '药剂型神职',
-        description:
-          '演示中的药剂型神职。用药限制和效果结算仍以正式规则集为准。',
-        count: 1,
-      },
-      {
-        roleId: 'hunter',
-        name: '猎人',
-        group: 'god',
-        symbol: '🏹',
-        summary: '追击型神职',
-        description:
-          '演示中的追击型神职。技能触发条件与目标限制仍以正式规则集为准。',
-        count: 1,
-      },
-      {
-        roleId: 'wolf',
-        name: '狼人',
-        group: 'werewolf',
-        symbol: '🐺',
-        summary: '普通狼牌',
-        description:
-          '演示中的普通狼人牌。行动方式和胜利条件仍以正式规则集为准。',
-        count: 2,
-      },
-      {
-        roleId: 'wolf-king',
-        name: '狼王',
-        group: 'werewolf',
-        symbol: '♛',
-        summary: '特殊狼牌',
-        description:
-          '演示中的特殊狼人牌。死亡技能和结算限制仍以正式规则集为准。',
-        count: 1,
-      },
-    ],
-    checks: [
-      '演示玩家 9 人，演示身份 9 张',
-      '当前仅展示单身份配置布局',
-      '未执行正式规则、强度或角色兼容性校验',
-    ],
-  },
-};
-
-export const MOCK_PRIVATE_IDENTITY: PrivateIdentity = {
-  name: '预言家',
-  factionLabel: '好人阵营 · 神职',
-  skillSummary: '每晚可以查验一名玩家的阵营。',
-  publicNotes: [
-    '这是用于演示看牌交互的简化说明。',
-    '行动顺序与查验口径以后续正式规则集为准。',
   ],
 };

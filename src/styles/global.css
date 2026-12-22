@@ -4773,3 +4773,124 @@ button[aria-expanded='true'] > .collapsible-chevron {
     height: 2.5rem;
   }
 }
+
+/* Real rooms: seats, connection state and private identities */
+.connection-banner {
+  margin: 0 0 1rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, #424774);
+  border-radius: 0.9rem;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 9%, #1c203f);
+  font-size: 0.86rem;
+  font-weight: 750;
+  line-height: 1.45;
+}
+
+.sortable-player-list > li.is-empty-seat {
+  min-height: 3.6rem;
+  border-style: dashed;
+  background: transparent;
+  box-shadow: none;
+}
+
+.sortable-player-list > li.is-empty-seat .ordered-player-name {
+  color: var(--text-muted);
+}
+
+.empty-seat-number {
+  display: grid;
+  height: 2.75rem;
+  place-items: center;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 900;
+}
+
+.keyboard-reorder-controls .remove-player-button {
+  width: auto;
+  margin-right: auto;
+  padding-inline: 0.8rem;
+  color: var(--danger);
+  font-size: 0.8rem;
+}
+
+.fill-demo-button {
+  margin-top: 0.85rem;
+}
+
+#player-drag-help,
+.host-identities > .section-description {
+  margin-bottom: 0.85rem;
+}
+
+.sortable-player-list .player-order-field input {
+  width: 100%;
+}
+
+.configuration-footer > .secondary-button {
+  position: relative;
+  z-index: 1;
+}
+
+.host-identities {
+  margin-bottom: 1.35rem;
+}
+
+.host-identity-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.host-identity-list > li {
+  display: grid;
+  grid-template-columns: 2.85rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.55rem 0.75rem 0.55rem 0.65rem;
+  border: 1px solid #424774;
+  border-radius: 0.95rem;
+  background: linear-gradient(145deg, #282c56, #22264b);
+}
+
+.host-identity-list > li[data-group='werewolf'] {
+  border-color: color-mix(in srgb, var(--danger) 55%, #424774);
+}
+
+.host-identity-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.95rem;
+  font-weight: 850;
+}
+
+.host-identity-list > li[data-group='werewolf'] .host-identity-role {
+  color: var(--danger);
+}
+
+.host-identity-role .role-glyph {
+  width: 1.6rem;
+  height: 1.6rem;
+}
+
+.confirm-dialog__title {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.confirm-dialog__body {
+  margin: 0.75rem 0 1.25rem;
+  color: #d2d4e8;
+  font-size: 0.92rem;
+  line-height: 1.65;
+}
+
+.confirm-dialog__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}

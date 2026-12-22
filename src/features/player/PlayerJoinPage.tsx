@@ -1,17 +1,15 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 
 import { useRoomGateway } from '../../app/RoomGatewayProvider';
 import { PageCard } from '../../components/PageCard';
-import { ZoneNavigation } from '../../components/ZoneNavigation';
-import type { PlayerRoomSession } from '../../domain/rooms/gateway';
-import { IdentityRevealCard } from './IdentityRevealCard';
-
-const PLAYER_ROOM_ZONES = [
-  { id: 'zone-player-overview', label: '房间概况' },
-  { id: 'zone-player-seat', label: '调整座位' },
-  { id: 'zone-player-identity', label: '我的身份' },
-] as const;
+import type { PlayerRoomView } from '../../domain/rooms/gateway';
+import { MAX_NICKNAME_LENGTH } from '../../domain/rooms/room';
+import {
+  getErrorMessage,
+  getMessageForCode,
+} from '../rooms/room-error-messages';
+import { PlayerRoomPage } from './PlayerRoomPage';
 
 interface FormErrors {
   roomCode?: string;
@@ -28,146 +26,20 @@ function validateJoinForm(roomCode: string, nickname: string): FormErrors {
   const normalizedNickname = nickname.trim();
   if (!normalizedNickname) {
     errors.nickname = '请输入你的昵称。';
-  } else if (normalizedNickname.length > 12) {
+  } else if (normalizedNickname.length > MAX_NICKNAME_LENGTH) {
     errors.nickname = '昵称不能超过 12 个字符。';
   }
 
   return errors;
 }
 
-function PlayerRoom({
-  session,
-  onUpdateSeat,
-}: {
-  session: PlayerRoomSession;
-  onUpdateSeat: (seatNumber: number) => Promise<void>;
-}) {
-  const [seatInput, setSeatInput] = useState(String(session.player.seatNumber));
-  const [seatError, setSeatError] = useState('');
-  const [seatMessage, setSeatMessage] = useState('');
-  const [isUpdatingSeat, setIsUpdatingSeat] = useState(false);
-
-  async function submitSeatChange(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const nextSeat = Number(seatInput);
-    setSeatMessage('');
-
-    if (
-      !/^\d+$/.test(seatInput) ||
-      !Number.isInteger(nextSeat) ||
-      nextSeat < 1 ||
-      nextSeat > 13
-    ) {
-      setSeatError('请输入 1 到 13 之间的整数。');
-      return;
-    }
-
-    setSeatError('');
-    setIsUpdatingSeat(true);
-    try {
-      await onUpdateSeat(nextSeat);
-      setSeatMessage(`座位号已调整为 ${nextSeat} 号。`);
-    } catch {
-      setSeatError('暂时无法调整模拟座位号，请重试。');
-    } finally {
-      setIsUpdatingSeat(false);
-    }
-  }
-
-  return (
-    <div className="player-room-shell">
-      <ZoneNavigation roomCode={session.roomCode} zones={PLAYER_ROOM_ZONES} />
-      <PageCard
-        tone="player"
-        eyebrow="玩家端 · 演示模式"
-        title={`${session.player.seatNumber} 号，准备看牌`}
-        description="身份已经发放。先避开旁观视线，再主动打开身份卡。"
-      >
-        <dl id="zone-player-overview" className="player-room-facts">
-          <div>
-            <dt>玩家</dt>
-            <dd>{session.player.nickname}</dd>
-          </div>
-          <div>
-            <dt>座位</dt>
-            <dd>{session.player.seatNumber} 号</dd>
-          </div>
-          <div>
-            <dt>房间号</dt>
-            <dd>{session.roomCode}</dd>
-          </div>
-          <div>
-            <dt>发牌状态</dt>
-            <dd>身份已经发放</dd>
-          </div>
-        </dl>
-
-        <section
-          id="zone-player-seat"
-          className="player-seat-section"
-          aria-labelledby="player-seat-heading"
-        >
-          <div>
-            <h2 id="player-seat-heading">调整我的座位号</h2>
-            <p>只更新本次演示中的本人座位，不会显示其他玩家身份。</p>
-          </div>
-          <form className="player-seat-form" onSubmit={submitSeatChange}>
-            <label htmlFor="player-seat-number">新的座位号</label>
-            <input
-              id="player-seat-number"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={13}
-              step={1}
-              value={seatInput}
-              aria-invalid={Boolean(seatError)}
-              aria-describedby={
-                seatError
-                  ? 'player-seat-error'
-                  : seatMessage
-                    ? 'player-seat-message'
-                    : undefined
-              }
-              onChange={(event) => {
-                setSeatInput(event.target.value);
-                setSeatError('');
-                setSeatMessage('');
-              }}
-            />
-            <button
-              className="secondary-button"
-              type="submit"
-              disabled={isUpdatingSeat}
-              aria-busy={isUpdatingSeat}
-            >
-              {isUpdatingSeat ? '正在调整…' : '保存座位号'}
-            </button>
-          </form>
-          {seatError ? (
-            <p id="player-seat-error" className="field-error" role="alert">
-              {seatError}
-            </p>
-          ) : null}
-          <p
-            id="player-seat-message"
-            className="inline-feedback seat-feedback"
-            aria-live="polite"
-          >
-            {seatMessage}
-          </p>
-        </section>
-
-        <div id="zone-player-identity">
-          <IdentityRevealCard identity={session.identity} />
-        </div>
-
-        <Link className="text-link" to="/">
-          离开演示房间
-        </Link>
-      </PageCard>
-    </div>
-  );
+function keepNewest(
+  current: PlayerRoomView | null,
+  next: PlayerRoomView,
+): PlayerRoomView {
+  const isStale =
+    current?.player.id === next.player.id && next.version < current.version;
+  return isStale ? current : next;
 }
 
 export function PlayerJoinPage() {
@@ -177,7 +49,46 @@ export function PlayerJoinPage() {
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitError, setSubmitError] = useState('');
   const [isJoining, setIsJoining] = useState(false);
-  const [session, setSession] = useState<PlayerRoomSession | null>(null);
+  const [isResuming, setIsResuming] = useState(true);
+  const [isOnline, setIsOnline] = useState(true);
+  const [room, setRoom] = useState<PlayerRoomView | null>(null);
+  const playerId = room?.player.id;
+
+  useEffect(() => {
+    let isCurrent = true;
+
+    gateway
+      .resumePlayerRoom()
+      .then((openRoom) => {
+        if (isCurrent) setRoom(openRoom);
+      })
+      .catch((error: unknown) => {
+        if (isCurrent) setSubmitError(getErrorMessage(error));
+      })
+      .finally(() => {
+        if (isCurrent) setIsResuming(false);
+      });
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [gateway]);
+
+  useEffect(() => {
+    if (!playerId) return;
+
+    return gateway.watchPlayerRoom((update) => {
+      if (update.type === 'view') {
+        setRoom((current) => keepNewest(current, update.view));
+      } else if (update.type === 'connection') {
+        setIsOnline(update.status === 'online');
+      } else {
+        setRoom(null);
+        setIsOnline(true);
+        setSubmitError(getMessageForCode(update.reason));
+      }
+    });
+  }, [gateway, playerId]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -191,38 +102,55 @@ export function PlayerJoinPage() {
 
     setIsJoining(true);
     try {
-      const joinedSession = await gateway.joinRoom({
-        roomCode,
-        nickname: nickname.trim(),
-      });
-      setSession(joinedSession);
-    } catch {
-      setSubmitError('暂时无法加入模拟房间，请稍后重试。');
+      setRoom(await gateway.joinRoom({ roomCode, nickname: nickname.trim() }));
+    } catch (error) {
+      setSubmitError(getErrorMessage(error));
     } finally {
       setIsJoining(false);
     }
   }
 
-  async function updatePlayerSeat(seatNumber: number) {
-    if (!session) return;
-    const player = await gateway.updatePlayerSeat({
-      roomCode: session.roomCode,
-      playerId: session.player.id,
+  async function takeSeat(seatNumber: number) {
+    const next = await gateway.runPlayerCommand({
+      type: 'takeSeat',
       seatNumber,
     });
-    setSession((current) => (current ? { ...current, player } : current));
+    if (next) setRoom((current) => keepNewest(current, next));
   }
 
-  if (session) {
-    return <PlayerRoom session={session} onUpdateSeat={updatePlayerSeat} />;
+  async function leaveRoom() {
+    await gateway.runPlayerCommand({ type: 'leaveRoom' });
+    setRoom(null);
+  }
+
+  if (isResuming) {
+    return (
+      <PageCard tone="player" eyebrow="玩家端" title="正在进入">
+        <div className="loading-panel" role="status" aria-live="polite">
+          <span className="button-spinner" aria-hidden="true" />
+          正在查找你的座位…
+        </div>
+      </PageCard>
+    );
+  }
+
+  if (room) {
+    return (
+      <PlayerRoomPage
+        room={room}
+        isOnline={isOnline}
+        onTakeSeat={takeSeat}
+        onLeave={leaveRoom}
+      />
+    );
   }
 
   return (
     <PageCard
       tone="player"
-      eyebrow="玩家端 · 演示模式"
-      title="加入模拟房间"
-      description="输入任意 6 位数字和昵称即可体验。不会验证或连接真实房间。"
+      eyebrow="玩家端"
+      title="加入房间"
+      description="向上帝要六位房间号，再填写大家认得出的昵称。"
     >
       <form className="join-form" onSubmit={handleSubmit} noValidate>
         <div className="form-field">
@@ -260,7 +188,7 @@ export function PlayerJoinPage() {
             name="nickname"
             type="text"
             autoComplete="nickname"
-            maxLength={12}
+            maxLength={MAX_NICKNAME_LENGTH}
             placeholder="大家怎么称呼你"
             value={nickname}
             onChange={(event) => {
@@ -294,16 +222,16 @@ export function PlayerJoinPage() {
           {isJoining ? (
             <>
               <span className="button-spinner" aria-hidden="true" />
-              正在加入模拟房间…
+              正在加入房间…
             </>
           ) : (
-            '加入模拟房间'
+            '加入房间'
           )}
         </button>
       </form>
 
       <p className="boundary-note">
-        房间号只用于本地 Mock 展示，本流程不会保存凭证或写入浏览器存储。
+        这台设备会保存一份临时凭证，刷新后能回到原座位。房间最多保留 24 小时。
       </p>
       <Link className="text-link" to="/">
         返回首页

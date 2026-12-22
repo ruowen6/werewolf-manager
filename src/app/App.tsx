@@ -1,9 +1,11 @@
 import { RouterProvider } from 'react-router-dom';
 
 import type { RoomGateway } from '../domain/rooms/gateway';
-import { mockRoomGateway } from '../mocks/mock-room-gateway';
+import { createBrowserRoomGateway } from './browser-room-gateway';
 import { RoomGatewayProvider } from './RoomGatewayProvider';
 import { router } from './router';
+
+const browserRoomGateway = createBrowserRoomGateway();
 
 interface AppProps {
   gateway?: RoomGateway;
@@ -11,7 +13,7 @@ interface AppProps {
 }
 
 export function App({
-  gateway = mockRoomGateway,
+  gateway = browserRoomGateway,
   appRouter = router,
 }: AppProps) {
   return (

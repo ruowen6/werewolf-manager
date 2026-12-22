@@ -1,32 +1,27 @@
-import {
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type PointerEvent as ReactPointerEvent,
-} from 'react';
+import { useMemo, useState } from 'react';
 
 import { PageCard } from '../../components/PageCard';
 import { RoleGlyph } from '../../components/ProductGlyph';
-import type {
-  CreateRoomInput,
-  HostConfigurationSetup,
-  RoleCatalogEntry,
-  RoleLibraryGroup,
-  RoomPlayer,
-  RuleChoiceField,
-} from '../../domain/rooms/gateway';
+import {
+  countRoles,
+  findBoardProblem,
+  MAX_PLAYER_COUNT,
+  MIN_PLAYER_COUNT,
+  type BoardConfiguration,
+  type HostConfigurationSetup,
+  type RoleCatalogEntry,
+  type RoleLibraryGroup,
+  type RuleChoiceField,
+} from '../../domain/rooms/board';
 import { RoleCardButton } from './RoleCardButton';
 
 interface HostConfigurationPageProps {
   setup: HostConfigurationSetup;
   isCreating: boolean;
-  onCreateRoom: (configuration: CreateRoomInput) => void;
+  onCreateRoom: (board: BoardConfiguration) => void;
 }
 
 const PLAYER_COUNTS = [7, 8, 9, 10, 11, 12, 13] as const;
-const MIN_PLAYER_COUNT = 7;
-const MAX_PLAYER_COUNT = 13;
 
 const ROLE_GROUPS: readonly {
   id: RoleLibraryGroup;
@@ -53,20 +48,6 @@ function getDefaultRuleSelections(
   return fields.reduce<Record<string, string>>((selections, field) => {
     selections[field.id] = field.defaultValue;
     return selections;
-  }, {});
-}
-
-function reseatPlayers(players: readonly RoomPlayer[]): RoomPlayer[] {
-  return players.map((player, index) => ({
-    ...player,
-    seatNumber: index + 1,
-  }));
-}
-
-function getSeatDrafts(players: readonly RoomPlayer[]): Record<string, string> {
-  return players.reduce<Record<string, string>>((drafts, player, index) => {
-    drafts[player.id] = String(index + 1);
-    return drafts;
   }, {});
 }
 
@@ -192,27 +173,13 @@ export function HostConfigurationPage({
   const [openRuleClusters, setOpenRuleClusters] = useState<
     Record<string, boolean>
   >({ general: true });
-  const [players, setPlayers] = useState(() => reseatPlayers(setup.players));
-  const [seatDrafts, setSeatDrafts] = useState(() =>
-    getSeatDrafts(setup.players),
+  const board = useMemo<BoardConfiguration>(
+    () => ({ playerCount, roleCounts, ruleSelections }),
+    [playerCount, roleCounts, ruleSelections],
   );
-  const [seatErrors, setSeatErrors] = useState<Record<string, string>>({});
-  const [reorderAnnouncement, setReorderAnnouncement] = useState('');
-  const [draggedPlayerId, setDraggedPlayerId] = useState<string | null>(null);
-  const [dropTargetPlayerId, setDropTargetPlayerId] = useState<string | null>(
-    null,
-  );
-  const draggedPlayerIdRef = useRef<string | null>(null);
-  const dropTargetPlayerIdRef = useRef<string | null>(null);
-  const playerItemRefs = useRef(new Map<string, HTMLLIElement>());
-  const pendingPlayerPositionsRef = useRef<Map<string, number> | null>(null);
-
-  const totalRoleCount = useMemo(
-    () => Object.values(roleCounts).reduce((total, count) => total + count, 0),
-    [roleCounts],
-  );
+  const totalRoleCount = countRoles(roleCounts);
   const countsMatch = totalRoleCount === playerCount;
-  const hasSeatErrors = Object.values(seatErrors).some(Boolean);
+  const boardProblem = findBoardProblem(board, setup);
   const generalRuleFields = setup.ruleFields.filter(
     (field) => !field.relatedRoleId,
   );
@@ -226,38 +193,6 @@ export function HostConfigurationPage({
     if (fields.length > 0) groups.push({ role, fields });
     return groups;
   }, []);
-
-  useLayoutEffect(() => {
-    const previousPositions = pendingPlayerPositionsRef.current;
-    pendingPlayerPositionsRef.current = null;
-    if (!previousPositions) return;
-
-    const prefersReducedMotion =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReducedMotion) return;
-
-    playerItemRefs.current.forEach((element, playerId) => {
-      const previousTop = previousPositions.get(playerId);
-      if (previousTop === undefined || typeof element.animate !== 'function') {
-        return;
-      }
-
-      const deltaY = previousTop - element.getBoundingClientRect().top;
-      if (Math.abs(deltaY) < 1) return;
-
-      element.animate(
-        [
-          { transform: `translateY(${deltaY}px)`, boxShadow: '0 0 0 #0000' },
-          {
-            transform: 'translateY(0)',
-            boxShadow: '0 0.65rem 1.4rem rgb(0 0 0 / 24%)',
-          },
-        ],
-        { duration: 280, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
-      );
-    });
-  }, [players]);
 
   function choosePlayerCount(count: number) {
     setPlayerCount(count);
@@ -306,132 +241,13 @@ export function HostConfigurationPage({
     }));
   }
 
-  function capturePlayerPositions() {
-    pendingPlayerPositionsRef.current = new Map(
-      [...playerItemRefs.current].map(([playerId, element]) => [
-        playerId,
-        element.getBoundingClientRect().top,
-      ]),
-    );
-  }
-
-  function reorderPlayers(sourceId: string, targetId: string) {
-    if (sourceId === targetId) return;
-
-    const sourceIndex = players.findIndex((player) => player.id === sourceId);
-    const targetIndex = players.findIndex((player) => player.id === targetId);
-    if (sourceIndex < 0 || targetIndex < 0) return;
-
-    const nextPlayers = [...players];
-    const [movedPlayer] = nextPlayers.splice(sourceIndex, 1);
-    if (!movedPlayer) return;
-    nextPlayers.splice(targetIndex, 0, movedPlayer);
-
-    capturePlayerPositions();
-    const reseatedPlayers = reseatPlayers(nextPlayers);
-    setPlayers(reseatedPlayers);
-    setSeatDrafts(getSeatDrafts(reseatedPlayers));
-    setSeatErrors((current) => ({ ...current, [sourceId]: '' }));
-    setReorderAnnouncement(
-      `${movedPlayer.nickname}已移至玩家序号 ${targetIndex + 1}。`,
-    );
-  }
-
-  function movePlayer(playerId: string, offset: -1 | 1) {
-    const currentIndex = players.findIndex((player) => player.id === playerId);
-    const targetPlayer = players[currentIndex + offset];
-    if (targetPlayer) reorderPlayers(playerId, targetPlayer.id);
-  }
-
-  function changePlayerSeat(playerId: string, value: string) {
-    setSeatDrafts((current) => ({ ...current, [playerId]: value }));
-    const nextSeat = Number(value);
-
-    if (
-      !/^\d+$/.test(value) ||
-      !Number.isInteger(nextSeat) ||
-      nextSeat < 1 ||
-      nextSeat > players.length
-    ) {
-      setSeatErrors((current) => ({
-        ...current,
-        [playerId]: `请输入 1 到 ${players.length} 之间的整数。`,
-      }));
-      return;
-    }
-
-    setSeatErrors((current) => ({ ...current, [playerId]: '' }));
-    const targetPlayer = players[nextSeat - 1];
-    if (targetPlayer && targetPlayer.id !== playerId) {
-      reorderPlayers(playerId, targetPlayer.id);
-    }
-  }
-
-  function resetInvalidSeat(playerId: string) {
-    if (!seatErrors[playerId]) return;
-    const player = players.find((candidate) => candidate.id === playerId);
-    if (!player) return;
-
-    setSeatDrafts((current) => ({
-      ...current,
-      [playerId]: String(player.seatNumber),
-    }));
-    setSeatErrors((current) => ({ ...current, [playerId]: '' }));
-  }
-
-  function startPlayerDrag(
-    event: ReactPointerEvent<HTMLButtonElement>,
-    playerId: string,
-  ) {
-    draggedPlayerIdRef.current = playerId;
-    dropTargetPlayerIdRef.current = playerId;
-    setDraggedPlayerId(playerId);
-    setDropTargetPlayerId(playerId);
-    event.currentTarget.setPointerCapture(event.pointerId);
-  }
-
-  function updatePlayerDrag(event: ReactPointerEvent<HTMLButtonElement>) {
-    if (!draggedPlayerIdRef.current) return;
-    const target = document
-      .elementFromPoint(event.clientX, event.clientY)
-      ?.closest<HTMLElement>('[data-player-id]');
-    const targetId = target?.dataset.playerId;
-    if (!targetId) return;
-
-    dropTargetPlayerIdRef.current = targetId;
-    setDropTargetPlayerId(targetId);
-  }
-
-  function finishPlayerDrag(event: ReactPointerEvent<HTMLButtonElement>) {
-    const sourceId = draggedPlayerIdRef.current;
-    const targetId = dropTargetPlayerIdRef.current;
-    if (sourceId && targetId) reorderPlayers(sourceId, targetId);
-
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    draggedPlayerIdRef.current = null;
-    dropTargetPlayerIdRef.current = null;
-    setDraggedPlayerId(null);
-    setDropTargetPlayerId(null);
-  }
-
-  function createRoom() {
-    onCreateRoom({
-      playerCount,
-      roleCounts,
-      ruleSelections,
-      orderedPlayerIds: players.map((player) => player.id),
-    });
-  }
-
   return (
     <PageCard
       tone="host"
       className="page-card--configuration"
-      eyebrow="上帝端 · 演示配置"
-      title="配置模拟游戏"
-      description="先确定人数和身份牌，再补充地方规则。所有选择只用于 Mock 演示。"
+      eyebrow="上帝端 · 第一步"
+      title="配置游戏"
+      description="先确定人数和身份牌，再补充地方规则，然后创建房间让玩家加入。"
     >
       <div className="configuration-status-row">
         <span className="demo-badge">草稿规则</span>
@@ -608,7 +424,7 @@ export function HostConfigurationPage({
           <span aria-hidden="true">03</span>
           <div>
             <h2 id="details-heading">Details · 地方规则</h2>
-            <p>来自未定稿 ruleset-v1，仅记录本次演示选择。</p>
+            <p>来自未定稿 ruleset-v1，会随房间保存，暂不影响结算。</p>
           </div>
         </div>
 
@@ -659,153 +475,25 @@ export function HostConfigurationPage({
         </p>
       </section>
 
-      <section
-        id="zone-players"
-        className="config-section"
-        aria-labelledby="player-order-heading"
-      >
-        <div className="config-section-heading config-section-heading--sticky">
-          <span aria-hidden="true">04</span>
-          <div>
-            <h2 id="player-order-heading">已进入房间的玩家</h2>
-            <p id="player-drag-help">
-              拖动把手排序；玩家序号会自动更新，与用户 ID 无关。
-            </p>
-          </div>
-        </div>
-
-        <p className="reorder-feedback" role="status" aria-live="polite">
-          {reorderAnnouncement ||
-            `当前为 ${players.length} 位玩家，调整后会自动更新玩家序号。`}
-        </p>
-
-        <ol
-          className="sortable-player-list"
-          aria-labelledby="player-order-heading"
-          aria-describedby="player-drag-help"
-        >
-          {players.map((player, index) => (
-            <li
-              key={player.id}
-              ref={(element) => {
-                if (element) playerItemRefs.current.set(player.id, element);
-                else playerItemRefs.current.delete(player.id);
-              }}
-              data-player-id={player.id}
-              className={
-                draggedPlayerId === player.id
-                  ? 'is-dragging'
-                  : dropTargetPlayerId === player.id
-                    ? 'is-drop-target'
-                    : ''
-              }
-            >
-              <span className="player-order-field">
-                <label
-                  className="visually-hidden"
-                  htmlFor={`seat-${player.id}`}
-                >
-                  {player.nickname}的玩家序号
-                </label>
-                <input
-                  id={`seat-${player.id}`}
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={players.length}
-                  step={1}
-                  value={seatDrafts[player.id] ?? String(index + 1)}
-                  aria-invalid={Boolean(seatErrors[player.id])}
-                  aria-describedby={
-                    seatErrors[player.id]
-                      ? `seat-error-${player.id}`
-                      : undefined
-                  }
-                  onChange={(event) =>
-                    changePlayerSeat(player.id, event.target.value)
-                  }
-                  onBlur={() => resetInvalidSeat(player.id)}
-                />
-              </span>
-              <span className="ordered-player-name">
-                <strong>{player.nickname}</strong>
-                <small>玩家序号 {index + 1} · 已加入</small>
-              </span>
-              <button
-                className="drag-handle"
-                type="button"
-                aria-label={`拖动${player.nickname}调整顺序`}
-                onPointerDown={(event) => startPlayerDrag(event, player.id)}
-                onPointerMove={updatePlayerDrag}
-                onPointerUp={finishPlayerDrag}
-                onPointerCancel={finishPlayerDrag}
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="8" cy="7" r="1" />
-                  <circle cx="16" cy="7" r="1" />
-                  <circle cx="8" cy="12" r="1" />
-                  <circle cx="16" cy="12" r="1" />
-                  <circle cx="8" cy="17" r="1" />
-                  <circle cx="16" cy="17" r="1" />
-                </svg>
-              </button>
-              <span className="keyboard-reorder-controls">
-                <button
-                  type="button"
-                  aria-label={`上移${player.nickname}`}
-                  disabled={index === 0}
-                  onClick={() => movePlayer(player.id, -1)}
-                >
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="m7 14 5-5 5 5" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  aria-label={`下移${player.nickname}`}
-                  disabled={index === players.length - 1}
-                  onClick={() => movePlayer(player.id, 1)}
-                >
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="m7 10 5 5 5-5" />
-                  </svg>
-                </button>
-              </span>
-              {seatErrors[player.id] ? (
-                <span
-                  id={`seat-error-${player.id}`}
-                  className="player-seat-error"
-                >
-                  {seatErrors[player.id]}
-                </span>
-              ) : null}
-            </li>
-          ))}
-        </ol>
-      </section>
-
       <div className="configuration-footer">
         <div>
           <strong>
-            {hasSeatErrors
-              ? '玩家序号需要修正'
-              : countsMatch
-                ? '可以创建模拟房间'
-                : '身份数量需要调整'}
+            {boardProblem === 'NO_WEREWOLF'
+              ? '至少需要 1 张狼人阵营的牌'
+              : boardProblem
+                ? '身份数量需要调整'
+                : '可以创建房间'}
           </strong>
-          <span>创建操作不会写入真实后端。</span>
+          <span>创建后会得到六位房间号，玩家用它加入。</span>
         </div>
         <button
           className="primary-button"
           type="button"
           disabled={
-            !countsMatch ||
-            Boolean(playerCountError) ||
-            hasSeatErrors ||
-            isCreating
+            Boolean(boardProblem) || Boolean(playerCountError) || isCreating
           }
           aria-busy={isCreating}
-          onClick={createRoom}
+          onClick={() => onCreateRoom(board)}
         >
           {isCreating ? '正在创建…' : '确认配置并创建房间'}
         </button>
