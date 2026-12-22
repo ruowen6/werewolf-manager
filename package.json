@@ -11,6 +11,7 @@
     "build": "tsc -b && vite build && npm run build:server",
     "build:server": "vite build --ssr src/server/room-api.ts --outDir dist-server --logLevel warn",
     "start": "node server/index.mjs",
+    "acceptance": "scripts/start-acceptance.sh",
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "lint": "eslint .",
