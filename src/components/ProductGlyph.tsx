@@ -1,53 +1,91 @@
 export type ProductGlyphName =
-  | 'brand'
-  | 'home'
-  | 'host'
-  | 'player'
-  | 'privacy'
-  | 'error';
+  'brand' | 'home' | 'host' | 'player' | 'privacy' | 'error';
 
 export function ProductGlyph({ name }: { name: ProductGlyphName }) {
   return (
     <svg className="product-glyph" viewBox="0 0 64 64" aria-hidden="true">
       {name === 'brand' ? (
         <>
-          <path className="glyph-fill" d="M39 10a22 22 0 1 0 13 39A24 24 0 0 1 39 10Z" />
-          <path className="glyph-spark" d="m18 11 2.3 5.7L26 19l-5.7 2.3L18 27l-2.3-5.7L10 19l5.7-2.3L18 11Z" />
+          <path
+            className="glyph-fill"
+            d="M39 10a22 22 0 1 0 13 39A24 24 0 0 1 39 10Z"
+          />
+          <path
+            className="glyph-spark"
+            d="m18 11 2.3 5.7L26 19l-5.7 2.3L18 27l-2.3-5.7L10 19l5.7-2.3L18 11Z"
+          />
         </>
       ) : null}
       {name === 'home' ? (
         <>
-          <path className="glyph-fill" d="M38 9a21 21 0 1 0 15 36A23 23 0 0 1 38 9Z" />
-          <path className="glyph-line" d="M13 49h38M18 49V36l8-7 8 7v13M41 49V33l6-5 5 5v16M23 40h6" />
-          <path className="glyph-spark" d="m17 13 2 5 5 2-5 2-2 5-2-5-5-2 5-2 2-5Z" />
+          <path
+            className="glyph-fill"
+            d="M38 9a21 21 0 1 0 15 36A23 23 0 0 1 38 9Z"
+          />
+          <path
+            className="glyph-line"
+            d="M13 49h38M18 49V36l8-7 8 7v13M41 49V33l6-5 5 5v16M23 40h6"
+          />
+          <path
+            className="glyph-spark"
+            d="m17 13 2 5 5 2-5 2-2 5-2-5-5-2 5-2 2-5Z"
+          />
         </>
       ) : null}
       {name === 'host' ? (
         <>
           <path className="glyph-fill" d="M32 9 43 20 32 31 21 20 32 9Z" />
-          <path className="glyph-line" d="M32 31v22M22 53h20M13 34h8m22 0h8M17 17l5 5m25-5-5 5" />
+          <path
+            className="glyph-line"
+            d="M32 31v22M22 53h20M13 34h8m22 0h8M17 17l5 5m25-5-5 5"
+          />
           <circle className="glyph-spark" cx="32" cy="20" r="4" />
         </>
       ) : null}
       {name === 'player' ? (
         <>
-          <rect className="glyph-fill" x="14" y="11" width="36" height="44" rx="10" />
-          <path className="glyph-line glyph-line--dark" d="M24 37c2.3-4 5-6 8-6s5.7 2 8 6M32 19a6 6 0 1 0 0 12 6 6 0 0 0 0-12Z" />
-          <path className="glyph-spark" d="m46 8 1.5 3.5L51 13l-3.5 1.5L46 18l-1.5-3.5L41 13l3.5-1.5L46 8Z" />
+          <rect
+            className="glyph-fill"
+            x="14"
+            y="11"
+            width="36"
+            height="44"
+            rx="10"
+          />
+          <path
+            className="glyph-line glyph-line--dark"
+            d="M24 37c2.3-4 5-6 8-6s5.7 2 8 6M32 19a6 6 0 1 0 0 12 6 6 0 0 0 0-12Z"
+          />
+          <path
+            className="glyph-spark"
+            d="m46 8 1.5 3.5L51 13l-3.5 1.5L46 18l-1.5-3.5L41 13l3.5-1.5L46 8Z"
+          />
         </>
       ) : null}
       {name === 'privacy' ? (
         <>
-          <path className="glyph-fill" d="M32 7 51 15v14c0 13-7 22-19 28-12-6-19-15-19-28V15l19-8Z" />
-          <path className="glyph-line glyph-line--dark" d="M21 31s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7Z" />
+          <path
+            className="glyph-fill"
+            d="M32 7 51 15v14c0 13-7 22-19 28-12-6-19-15-19-28V15l19-8Z"
+          />
+          <path
+            className="glyph-line glyph-line--dark"
+            d="M21 31s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7Z"
+          />
           <path className="glyph-line glyph-line--dark" d="m18 43 28-24" />
         </>
       ) : null}
       {name === 'error' ? (
         <>
           <path className="glyph-fill" d="M18 11h28v42H18z" />
-          <path className="glyph-line glyph-line--dark" d="M25 19h14M25 27h14M25 35h8" />
-          <path className="glyph-spark" d="m48 39 2 5 5 2-5 2-2 5-2-5-5-2 5-2 2-5Z" />
+          <path
+            className="glyph-line glyph-line--dark"
+            d="M25 19h14M25 27h14M25 35h8"
+          />
+          <path
+            className="glyph-spark"
+            d="m48 39 2 5 5 2-5 2-2 5-2-5-5-2 5-2 2-5Z"
+          />
         </>
       ) : null}
     </svg>
@@ -109,4 +147,3 @@ export function RoleGlyph({ roleName }: { roleName: string }) {
     </svg>
   );
 }
-

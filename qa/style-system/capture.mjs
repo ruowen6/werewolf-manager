@@ -34,7 +34,10 @@ socket.addEventListener('message', (event) => {
   if (message.method === 'Runtime.exceptionThrown') {
     browserErrors.push(message.params.exceptionDetails.text);
   }
-  if (message.method === 'Log.entryAdded' && message.params.entry.level === 'error') {
+  if (
+    message.method === 'Log.entryAdded' &&
+    message.params.entry.level === 'error'
+  ) {
     browserErrors.push(message.params.entry.text);
   }
 });
@@ -126,7 +129,8 @@ async function setInput(selector, value) {
 async function waitForVisibleText(text, timeout = 10_000) {
   const startedAt = Date.now();
   while (Date.now() - startedAt < timeout) {
-    const found = await evaluate(`(() => [...document.querySelectorAll('h1, h2, p')]
+    const found =
+      await evaluate(`(() => [...document.querySelectorAll('h1, h2, p')]
       .some((element) => element.offsetParent !== null && element.textContent.includes(${JSON.stringify(text)})))()`);
     if (found) return;
     await sleep(100);
@@ -174,11 +178,15 @@ await navigate('/host', 390, 844);
 await waitForVisibleText('配置模拟游戏');
 await screenshot('02-host-config-390.png');
 layouts.push(await layoutSnapshot('host-config-mobile'));
-await evaluate("document.querySelector('#zone-role-library')?.scrollIntoView({ behavior: 'instant' })");
+await evaluate(
+  "document.querySelector('#zone-role-library')?.scrollIntoView({ behavior: 'instant' })",
+);
 await sleep(250);
 await screenshot('03-role-library-390.png');
 
-await evaluate("scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })");
+await evaluate(
+  "scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })",
+);
 await sleep(250);
 await clickText('确认配置并创建房间');
 await waitForVisibleText('模拟房间已创建');
@@ -188,7 +196,9 @@ await screenshot('04-host-room-390.png');
 layouts.push(await layoutSnapshot('host-room-mobile'));
 
 await viewport(320, 568);
-await evaluate("document.querySelector('#zone-room-roles')?.scrollIntoView({ behavior: 'instant' })");
+await evaluate(
+  "document.querySelector('#zone-room-roles')?.scrollIntoView({ behavior: 'instant' })",
+);
 await sleep(250);
 await screenshot('11-host-roles-se-320.png');
 layouts.push(await layoutSnapshot('host-roles-se'));
@@ -196,7 +206,9 @@ await clickText('预言家');
 await waitForVisibleText('身份牌 · 演示说明');
 await screenshot('12-role-dialog-se-320.png');
 await clickText('我知道了');
-await evaluate("document.querySelector('#zone-room-players')?.scrollIntoView({ behavior: 'instant' })");
+await evaluate(
+  "document.querySelector('#zone-room-players')?.scrollIntoView({ behavior: 'instant' })",
+);
 await sleep(250);
 await screenshot('13-player-order-se-320.png');
 const stickyNavigation = await evaluate(`(() => {
@@ -218,7 +230,9 @@ await clickText('加入模拟房间');
 await waitForVisibleText('准备看牌');
 await screenshot('06-player-room-375.png');
 layouts.push(await layoutSnapshot('player-room-mobile'));
-await evaluate("document.querySelector('#zone-player-identity')?.scrollIntoView({ behavior: 'instant' })");
+await evaluate(
+  "document.querySelector('#zone-player-identity')?.scrollIntoView({ behavior: 'instant' })",
+);
 await sleep(250);
 await screenshot('07-identity-covered-375.png');
 await clickText('查看我的身份');

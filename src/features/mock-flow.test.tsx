@@ -212,9 +212,7 @@ describe('上帝 Mock 流程', () => {
     expect(
       screen.getByRole('button', { name: '查看预言家角色说明' }),
     ).toBeVisible();
-    fireEvent.click(
-      screen.getByRole('button', { name: '查看预言家角色说明' }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: '查看预言家角色说明' }));
 
     const dialog = screen.getByRole('dialog', {
       name: '预言家 · 演示说明',
