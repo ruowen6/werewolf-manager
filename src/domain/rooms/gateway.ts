@@ -7,6 +7,7 @@ import type {
   NightAction,
   ResourceId,
   StepPanel,
+  WolfProposal,
 } from '../dual/game';
 import type { HandIndex } from '../dual/hands';
 import type { NightStepId } from '../dual/night-steps';
@@ -167,16 +168,10 @@ export interface PlayerTurn {
   cardName: string;
   panel: StepPanel;
   action: NightAction | null;
-  /** The other wolves that are awake, with their current choice. */
-  teammates: readonly WolfChoice[];
-  ownChoice: WolfChoice | null;
+  /** Seats of the other wolves that are awake. */
+  teammates: readonly number[];
+  wolfProposal: WolfProposal | null;
   inspection: InspectionResult | null;
-}
-
-export interface WolfChoice {
-  seat: number;
-  hasChosen: boolean;
-  target: number | null;
 }
 
 export interface HostGameCard {
@@ -201,7 +196,8 @@ export interface HostGameStep {
   panel: StepPanel;
   action: NightAction | null;
   by: 'player' | 'host' | null;
-  wolfChoices: readonly WolfChoice[];
+  /** Waits for the host to check it with the wolves. */
+  wolfProposal: WolfProposal | null;
   inspection: InspectionResult | null;
 }
 
@@ -245,6 +241,7 @@ export type HostCommand =
   | { type: 'setNightAction'; stepId: NightStepId; action: NightAction }
   /** Acts with the host's own card, like any other player. */
   | { type: 'submitOwnAction'; stepId: NightStepId; action: NightAction }
+  | { type: 'confirmWolfProposal' }
   | { type: 'advanceNight'; stepId: NightStepId; passIfMissing: boolean }
   | { type: 'previousNightStep' }
   | { type: 'settleNight' }

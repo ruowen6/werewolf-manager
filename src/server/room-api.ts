@@ -73,6 +73,7 @@ const hostCommandBody = z.strictObject({
       stepId,
       passIfMissing: z.boolean(),
     }),
+    z.strictObject({ type: z.literal('confirmWolfProposal') }),
     z.strictObject({ type: z.literal('previousNightStep') }),
     z.strictObject({ type: z.literal('settleNight') }),
     z.strictObject({ type: z.literal('continueAfterCandidate') }),

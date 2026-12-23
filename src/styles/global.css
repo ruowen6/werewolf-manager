@@ -5516,3 +5516,17 @@ button[aria-expanded='true'] > .collapsible-chevron {
 .dual-hand-card[data-status='dead'] {
   opacity: 0.65;
 }
+
+.wolf-confirmation {
+  border-color: var(--night-accent);
+}
+
+.game-panel.wolf-confirmation > h2 {
+  font-size: 1.35rem;
+}
+
+.wolf-confirmation__editor {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #424774;
+}

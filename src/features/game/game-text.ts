@@ -144,6 +144,7 @@ export function formatStepState(step: HostGameStep): string {
     return `${formatAction(step.panel, step.action)}${result}${by}`;
   }
   if (step.absence) return '无人行动';
+  if (step.wolfProposal) return '已经选定，等你确认';
   return '还没有选择';
 }
 

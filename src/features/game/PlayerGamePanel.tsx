@@ -31,25 +31,24 @@ interface PlayerGamePanelProps {
 
 function WolfTeam({ turn }: { turn: PlayerTurn }) {
   if (turn.stepId !== 'wolf-team') return null;
-  if (turn.teammates.length === 0) {
-    return <p className="night-form__info">今晚只有你一名狼人生效。</p>;
-  }
+  const { teammates, wolfProposal } = turn;
+
   return (
     <div className="night-form__info">
       <p>
-        你的狼队友：{formatSeats(turn.teammates.map((wolf) => wolf.seat))}
-        。所有人选择相同时才会生效。
+        {teammates.length > 0
+          ? `你的狼队友：${formatSeats(teammates)}。由一个人选择即可。`
+          : '今晚只有你一名狼人生效。'}
       </p>
-      <ul>
-        {turn.teammates.map((wolf) => (
-          <li key={wolf.seat}>
-            {wolf.seat} 号
-            {wolf.hasChosen
-              ? `选了${wolf.target === null ? '空刀' : ` ${wolf.target} 号`}`
-              : '还没有选择'}
-          </li>
-        ))}
-      </ul>
+      {wolfProposal ? (
+        <p className="night-form__result">
+          {wolfProposal.bySeat} 号已选择
+          {wolfProposal.target === null
+            ? '空刀'
+            : `刀 ${wolfProposal.target} 号`}
+          ，正在等上帝和你们确认。要改可以重新选择。
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -81,21 +80,17 @@ function TurnContent({
     );
   }
 
-  const own = turn.ownChoice;
+  const proposal = turn.wolfProposal;
   return (
     <>
       <WolfTeam turn={turn} />
-      {own?.hasChosen ? (
-        <p className="night-form__info">
-          你选了{own.target === null ? '空刀' : ` ${own.target} 号`}
-          ，正在等待队友。意见不同时可以重新选择。
-        </p>
-      ) : null}
       <NightActionForm
+        // A teammate's change replaces what is selected here.
+        key={proposal ? `${proposal.bySeat}:${proposal.target}` : 'none'}
         panel={turn.panel}
         names={names}
         initialAction={
-          own?.hasChosen ? { kind: 'target', seat: own.target } : null
+          proposal ? { kind: 'target', seat: proposal.target } : null
         }
         isBusy={isBusy}
         onSubmit={onSubmit}

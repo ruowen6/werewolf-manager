@@ -213,16 +213,70 @@ describe('夜间：上帝控制台', () => {
     ).toBeVisible();
   });
 
-  it('上帝自己是狼人时，用自己的牌选择，和队友一致才生效', async () => {
-    const isWolf = (name: string) => name === 'wolf' || name === 'wolf_king';
+  it('狼人选定后，上帝看到号码并确认', async () => {
     const { host, game, playerAt } = await startGame(
+      (candidate) =>
+        isUpper(candidate, 'wolf') && isUpper(candidate, 'wolf_king'),
+    );
+    await goToStep(host, 'wolf-team');
+    renderRoute('/host', host);
+    await screen.findByRole('button', { name: '等待狼人选择' });
+    const wolf = findCard(game, 'wolf')?.seat ?? 0;
+    await playerAt(wolf).runPlayerCommand({
+      type: 'submitNightAction',
+      stepId: 'wolf-team',
+      action: { kind: 'target', seat: 4 },
+    });
+
+    expect(
+      await screen.findByRole('heading', { name: '狼人决定刀 4 号，确认吗？' }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: '记为放弃，下一环节' }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '确认刀 4 号' }));
+    expect(
+      await screen.findByRole('button', { name: '念完了，下一环节' }),
+    ).toBeEnabled();
+    expect((await playerAt(wolf).getMyTurn())?.action).toEqual({
+      kind: 'target',
+      seat: 4,
+    });
+  });
+
+  it('核对后不是这个号码时，上帝直接更改', async () => {
+    const { host, game, playerAt } = await startGame((candidate) =>
+      isUpper(candidate, 'wolf'),
+    );
+    await goToStep(host, 'wolf-team');
+    renderRoute('/host', host);
+    await playerAt(findCard(game, 'wolf')?.seat ?? 0).runPlayerCommand({
+      type: 'submitNightAction',
+      stepId: 'wolf-team',
+      action: { kind: 'target', seat: 4 },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: '更改' }));
+    const panel = within(
+      document.querySelector('.wolf-confirmation') as HTMLElement,
+    );
+    fireEvent.click(panel.getByRole('button', { name: /^6 号/ }));
+    // The confirmation above still names the wolves' own number.
+    fireEvent.click(panel.getByRole('button', { name: '确认刀 6 号' }));
+    expect(
+      await screen.findByRole('button', { name: '念完了，下一环节' }),
+    ).toBeEnabled();
+    expect(screen.getAllByText('刀 6 号（上帝记录）').length).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it('上帝自己是狼人时，也可以由上帝来选', async () => {
+    const isWolf = (name: string) => name === 'wolf' || name === 'wolf_king';
+    const { host } = await startGame(
       (candidate) =>
         isWolf(candidate.cards[0]?.roleId ?? '') &&
         (isUpper(candidate, 'wolf') || isUpper(candidate, 'wolf_king')),
     );
-    const mate = game.cards.find(
-      (card) => card.slot === 'upper' && isWolf(card.roleId),
-    )?.seat as number;
     await goToStep(host, 'wolf-team');
     renderRoute('/host', host);
     const panel = within(
@@ -231,17 +285,8 @@ describe('夜间：上帝控制台', () => {
     fireEvent.click(panel.getByRole('button', { name: /^4 号/ }));
     fireEvent.click(panel.getByRole('button', { name: '确认刀 4 号' }));
     expect(
-      await screen.findByText(`1 号选了 4 号；${mate} 号还没选`),
+      await screen.findByRole('heading', { name: '狼人决定刀 4 号，确认吗？' }),
     ).toBeVisible();
-
-    await playerAt(mate).runPlayerCommand({
-      type: 'submitNightAction',
-      stepId: 'wolf-team',
-      action: { kind: 'target', seat: 4 },
-    });
-    expect(
-      await screen.findByRole('button', { name: '念完了，下一环节' }),
-    ).toBeEnabled();
   });
 
   it('可以隐藏身份数据，只留主持词', async () => {
@@ -295,7 +340,7 @@ describe('夜间：玩家端', () => {
     });
   });
 
-  it('狼人能看到队友的选择，意见一致才生效', async () => {
+  it('狼人能看到队友选了几号，上帝确认后显示结果', async () => {
     const { host, game, playerAt } = await startGame(
       (candidate) =>
         isUpper(candidate, 'wolf') && isUpper(candidate, 'wolf_king'),
@@ -305,16 +350,20 @@ describe('夜间：玩家端', () => {
     await goToStep(host, 'wolf-team');
     renderRoute('/join', playerAt(own));
     fireEvent.click(await screen.findByRole('button', { name: '打开并行动' }));
-    expect(await screen.findByText(`${mate} 号还没有选择`)).toBeVisible();
+    expect(
+      await screen.findByText(`你的狼队友：${mate} 号。由一个人选择即可。`),
+    ).toBeVisible();
 
     await playerAt(mate).runPlayerCommand({
       type: 'submitNightAction',
       stepId: 'wolf-team',
       action: { kind: 'target', seat: 1 },
     });
-    expect(await screen.findByText(`${mate} 号选了 1 号`)).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: /^1 号 上帝/ }));
-    fireEvent.click(screen.getByRole('button', { name: '确认刀 1 号' }));
+    expect(
+      await screen.findByText(new RegExp(`${mate} 号已选择刀 1 号`)),
+    ).toBeVisible();
+
+    await runAsHost(host, { type: 'confirmWolfProposal' });
     expect(await screen.findByText('已记录：刀 1 号')).toBeVisible();
   });
 

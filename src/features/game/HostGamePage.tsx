@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useRoomGateway } from '../../app/RoomGatewayProvider';
 import { RoleGlyph } from '../../components/ProductGlyph';
-import { HOST_SEAT, type CardStatus } from '../../domain/dual/game';
+import {
+  HOST_SEAT,
+  type CardStatus,
+  type WolfProposal,
+} from '../../domain/dual/game';
 import type { NightStepId } from '../../domain/dual/night-steps';
 import type { Outcome } from '../../domain/dual/settlement';
 import type {
@@ -107,20 +111,6 @@ function StepData({
           <dd>{info}</dd>
         </div>
       ) : null}
-      {step.wolfChoices.length > 1 && !step.action ? (
-        <div>
-          <dt>狼人各自的选择</dt>
-          <dd>
-            {step.wolfChoices
-              .map((wolf) =>
-                wolf.hasChosen
-                  ? `${wolf.seat} 号选了${wolf.target === null ? '空刀' : ` ${wolf.target} 号`}`
-                  : `${wolf.seat} 号还没选`,
-              )
-              .join('；')}
-          </dd>
-        </div>
-      ) : null}
       <div>
         <dt>结果</dt>
         <dd>{formatStepState(step)}</dd>
@@ -132,6 +122,67 @@ function StepData({
         </div>
       ) : null}
     </dl>
+  );
+}
+
+/** The wolves have decided. The host checks the number with them. */
+function WolfConfirmation({
+  step,
+  proposal,
+  names,
+  isBusy,
+  onCommand,
+}: {
+  step: HostGameStep;
+  proposal: WolfProposal;
+  names: ReadonlyMap<number, string>;
+  isBusy: boolean;
+  onCommand: (command: HostCommand) => void;
+}) {
+  const [isChanging, setIsChanging] = useState(false);
+  const decision =
+    proposal.target === null ? '空刀' : `刀 ${proposal.target} 号`;
+
+  return (
+    <section
+      className="game-panel wolf-confirmation"
+      aria-labelledby="wolf-confirmation-title"
+    >
+      <h2 id="wolf-confirmation-title">狼人决定{decision}，确认吗？</h2>
+      <p>请和狼人核对。如果不是这个结果，你可以直接更改。</p>
+      <div className="game-actions">
+        <button
+          className="primary-button"
+          type="button"
+          disabled={isBusy}
+          onClick={() => onCommand({ type: 'confirmWolfProposal' })}
+        >
+          确认{decision}
+        </button>
+        <button
+          className="secondary-button"
+          type="button"
+          aria-expanded={isChanging}
+          disabled={isBusy}
+          onClick={() => setIsChanging((current) => !current)}
+        >
+          {isChanging ? '不更改了' : '更改'}
+        </button>
+      </div>
+      {isChanging ? (
+        <div className="wolf-confirmation__editor">
+          <NightActionForm
+            panel={step.panel}
+            names={names}
+            initialAction={{ kind: 'target', seat: proposal.target }}
+            isBusy={isBusy}
+            onSubmit={(action) =>
+              onCommand({ type: 'setNightAction', stepId: step.id, action })
+            }
+          />
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -317,7 +368,7 @@ export function HostGamePage({
 
     const isDecided = step.absence !== null || step.action !== null;
     const isOwnTurn = step.actors.some(({ seat }) => seat === HOST_SEAT);
-    const ownChoice = step.wolfChoices.find((wolf) => wolf.seat === HOST_SEAT);
+    const proposal = step.action ? null : step.wolfProposal;
     return (
       <>
         <HostPrompt
@@ -332,16 +383,11 @@ export function HostGamePage({
           <>
             <AbsenceNote key={`${game?.round}:${step.id}`} step={step} />
             <StepData step={step} names={names} />
-            {(actsForStep || isOwnTurn) && !step.action ? (
+            {(actsForStep || isOwnTurn) && !step.action && !proposal ? (
               <section className="game-panel" aria-label="你来选择">
                 <h3>{isOwnTurn ? '轮到你自己的牌' : '代演示玩家选择'}</h3>
                 {isOwnTurn && !actsForStep ? (
-                  <p>
-                    你的狼队友也在选择，所有人选择相同时才会生效。
-                    {ownChoice?.hasChosen
-                      ? `你选了${ownChoice.target === null ? '空刀' : ` ${ownChoice.target} 号`}，可以重新选择。`
-                      : ''}
-                  </p>
+                  <p>你和狼队友谁来选都可以，选好后请和她们核对。</p>
                 ) : null}
                 <NightActionForm
                   key={`${game?.round}:${step.id}`}
@@ -360,38 +406,49 @@ export function HostGamePage({
             ) : null}
           </>
         ) : null}
-        <div className="game-actions">
-          <button
-            className="primary-button"
-            type="button"
-            disabled={isBusy || !isDecided}
-            onClick={() =>
-              void run({
-                type: 'advanceNight',
-                stepId: step.id,
-                passIfMissing: false,
-              })
-            }
-          >
-            {isDecided ? '念完了，下一环节' : `等待${step.actorName}选择`}
-          </button>
-          {isDecided ? null : (
+        {proposal ? (
+          <WolfConfirmation
+            key={`${game?.round}:${proposal.bySeat}:${proposal.target}`}
+            step={step}
+            proposal={proposal}
+            names={names}
+            isBusy={isBusy}
+            onCommand={(command) => void run(command)}
+          />
+        ) : (
+          <div className="game-actions">
             <button
-              className="secondary-button"
+              className="primary-button"
               type="button"
-              disabled={isBusy}
+              disabled={isBusy || !isDecided}
               onClick={() =>
                 void run({
                   type: 'advanceNight',
                   stepId: step.id,
-                  passIfMissing: true,
+                  passIfMissing: false,
                 })
               }
             >
-              记为放弃，下一环节
+              {isDecided ? '念完了，下一环节' : `等待${step.actorName}选择`}
             </button>
-          )}
-        </div>
+            {isDecided ? null : (
+              <button
+                className="secondary-button"
+                type="button"
+                disabled={isBusy}
+                onClick={() =>
+                  void run({
+                    type: 'advanceNight',
+                    stepId: step.id,
+                    passIfMissing: true,
+                  })
+                }
+              >
+                记为放弃，下一环节
+              </button>
+            )}
+          </div>
+        )}
       </>
     );
   }

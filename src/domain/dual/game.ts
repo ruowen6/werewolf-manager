@@ -53,6 +53,11 @@ export interface RecordedAction {
   basis: string;
 }
 
+export interface WolfProposal {
+  target: number | null;
+  bySeat: number;
+}
+
 export interface DelayedDeath {
   key: string;
   round: number;
@@ -101,8 +106,8 @@ export interface DualGame {
   stepIndex: number;
   cards: readonly GameCard[];
   actions: Readonly<Partial<Record<NightStepId, RecordedAction>>>;
-  /** Each wolf's current choice until all awake wolves agree. */
-  wolfChoices: Readonly<Record<string, number | null>>;
+  /** What the wolves have decided, until the host has checked it with them. */
+  wolfProposal: WolfProposal | null;
   lastTargets: Readonly<Partial<Record<'elder' | 'crow', number | null>>>;
   cursedSeat: number | null;
   delayedDeaths: readonly DelayedDeath[];
@@ -202,7 +207,7 @@ export function createGame(
         ]),
     ],
     actions: {},
-    wolfChoices: {},
+    wolfProposal: null,
     lastTargets: {},
     cursedSeat: null,
     delayedDeaths: [],
@@ -463,7 +468,11 @@ function recordAction(
   };
 }
 
-/** A player acts with the card that is active on their seat, on their turn. */
+/**
+ * A player acts with the card that is active on their seat, on their turn. The
+ * wolves decide as one team: any of them names the target, and it stands until
+ * another one changes it or the host confirms it.
+ */
 export function submitPlayerAction(
   game: DualGame,
   board: DualBoardConfiguration,
@@ -473,24 +482,41 @@ export function submitPlayerAction(
   if (getCurrentStepId(game, board) !== stepId) {
     throw new RoomError('STEP_CHANGED');
   }
-  const actors = getStepActors(game, stepId);
-  const actor = actors.find((card) => card.seat === seat);
-  if (!actor) throw new RoomError('NOT_YOUR_TURN');
+  if (!getStepActors(game, stepId).some((card) => card.seat === seat)) {
+    throw new RoomError('NOT_YOUR_TURN');
+  }
   if (game.actions[stepId]) throw new RoomError('ACTION_DONE');
   if (stepId !== 'wolf-team') {
     return recordAction(game, board, stepId, action, 'player');
   }
 
   requireValidAction(game, getStepPanel(game, board, stepId), action);
-  const choice = action.kind === 'target' ? action.seat : null;
-  const wolfChoices = { ...game.wolfChoices, [actor.key]: choice };
-  const next = { ...game, wolfChoices };
-  const haveAllAgreed = actors.every(
-    (card) => card.key in wolfChoices && wolfChoices[card.key] === choice,
+  return {
+    ...game,
+    wolfProposal: {
+      target: action.kind === 'target' ? action.seat : null,
+      bySeat: seat,
+    },
+  };
+}
+
+/** The host has checked the target with the wolves, and it is right. */
+export function confirmWolfProposal(
+  game: DualGame,
+  board: DualBoardConfiguration,
+): DualGame {
+  if (getCurrentStepId(game, board) !== 'wolf-team') {
+    throw new RoomError('STEP_CHANGED');
+  }
+  if (game.actions['wolf-team']) throw new RoomError('ACTION_DONE');
+  if (!game.wolfProposal) throw new RoomError('ACTION_MISSING');
+  return recordAction(
+    game,
+    board,
+    'wolf-team',
+    { kind: 'target', seat: game.wolfProposal.target },
+    'player',
   );
-  return haveAllAgreed
-    ? recordAction(next, board, stepId, action, 'player')
-    : next;
 }
 
 /**
@@ -553,7 +579,9 @@ export function advanceNight(
   if (getStepActors(game, stepId).length === 0 || game.actions[stepId]) {
     return { ...game, stepIndex: game.stepIndex + 1 };
   }
-  if (!passIfMissing) throw new RoomError('ACTION_MISSING');
+  // A decision of the wolves is waiting; passing would silently drop it.
+  const isWaiting = stepId === 'wolf-team' && game.wolfProposal !== null;
+  if (!passIfMissing || isWaiting) throw new RoomError('ACTION_MISSING');
   const passed = recordAction(
     game,
     board,
@@ -579,7 +607,7 @@ export function returnToPreviousStep(
   return {
     ...game,
     actions,
-    wolfChoices: previousId === 'wolf-team' ? {} : game.wolfChoices,
+    wolfProposal: previousId === 'wolf-team' ? null : game.wolfProposal,
     stepIndex: game.stepIndex - 1,
   };
 }
@@ -817,7 +845,7 @@ function startNight(game: DualGame): DualGame {
     stepIndex: 0,
     cards: wakeLowerCards(game.cards, []),
     actions: {},
-    wolfChoices: {},
+    wolfProposal: null,
     cursedSeat: null,
     pendingShotKeys: [],
     window: null,
@@ -980,7 +1008,7 @@ export function correctCard(
   return {
     ...next,
     actions,
-    wolfChoices: actions['wolf-team'] ? next.wolfChoices : {},
+    wolfProposal: actions['wolf-team'] ? next.wolfProposal : null,
     stepIndex: restartIndex,
   };
 }

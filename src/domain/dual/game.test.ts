@@ -11,6 +11,7 @@ import {
 import {
   advanceNight,
   announceSettlement,
+  confirmWolfProposal,
   continueAfterCandidate,
   correctCard,
   createGame,
@@ -210,21 +211,61 @@ describe('狼队', () => {
       action: target(choice),
     });
 
-  it('所有生效的狼人选了同一个目标才算数', () => {
+  it('任何一名狼人选定后，等上帝确认才算数', () => {
     const start = goTo(newGame(), 'wolf-team');
-    const split = choose(choose(start, 2, 5), 3, 6);
-    expect(split.actions['wolf-team']).toBeUndefined();
-    const agreed = choose(split, 2, 6);
-    expect(agreed.actions['wolf-team']?.action).toEqual(target(6));
-    expectCode(() => choose(agreed, 3, 5), 'ACTION_DONE');
+    const decided = choose(start, 2, 5);
+    expect(decided.wolfProposal).toEqual({ target: 5, bySeat: 2 });
+    expect(decided.actions['wolf-team']).toBeUndefined();
+
+    const confirmed = confirmWolfProposal(decided, TEST_DUAL_BOARD);
+    expect(confirmed.actions['wolf-team']).toMatchObject({
+      action: target(5),
+      by: 'player',
+    });
+    expectCode(() => choose(confirmed, 3, 6), 'ACTION_DONE');
   });
 
-  it('可以一致选择空刀，也可以刀自己和队友', () => {
+  it('确认之前队友可以改，以最后的选择为准', () => {
     const start = goTo(newGame(), 'wolf-team');
-    const empty = choose(choose(start, 2, null), 3, null);
-    expect(empty.actions['wolf-team']?.action).toEqual(target(null));
-    const self = choose(choose(start, 2, 3), 3, 3);
-    expect(self.actions['wolf-team']?.action).toEqual(target(3));
+    const changed = choose(choose(start, 2, 5), 3, 6);
+    expect(changed.wolfProposal).toEqual({ target: 6, bySeat: 3 });
+  });
+
+  it('和狼人核对后不对时，上帝可以直接更改', () => {
+    const decided = choose(goTo(newGame(), 'wolf-team'), 2, 5);
+    const changed = setHostAction(
+      decided,
+      TEST_DUAL_BOARD,
+      'wolf-team',
+      target(7),
+    );
+    expect(changed.actions['wolf-team']).toMatchObject({
+      action: target(7),
+      by: 'host',
+    });
+  });
+
+  it('已经选定但还没确认时，不能当作放弃跳过', () => {
+    const decided = choose(goTo(newGame(), 'wolf-team'), 2, 5);
+    expectCode(
+      () => advanceNight(decided, TEST_DUAL_BOARD, 'wolf-team', true),
+      'ACTION_MISSING',
+    );
+    expectCode(
+      () => confirmWolfProposal(goTo(newGame(), 'wolf-team'), TEST_DUAL_BOARD),
+      'ACTION_MISSING',
+    );
+  });
+
+  it('可以决定空刀，也可以刀自己和队友', () => {
+    const start = goTo(newGame(), 'wolf-team');
+    for (const choice of [null, 2, 3]) {
+      const confirmed = confirmWolfProposal(
+        choose(start, 2, choice),
+        TEST_DUAL_BOARD,
+      );
+      expect(confirmed.actions['wolf-team']?.action).toEqual(target(choice));
+    }
   });
 
   it('没有生效的狼人时是空刀，环节照常经过', () => {
@@ -561,7 +602,7 @@ describe('上帝更正', () => {
     const back = returnToPreviousStep(game, TEST_DUAL_BOARD);
     expect(getCurrentStepId(back, TEST_DUAL_BOARD)).toBe('wolf-team');
     expect(back.actions['wolf-team']).toBeUndefined();
-    expect(back.wolfChoices).toEqual({});
+    expect(back.wolfProposal).toBeNull();
   });
 
   it('可以复活一张牌：上牌复活后，下牌重新休眠', () => {

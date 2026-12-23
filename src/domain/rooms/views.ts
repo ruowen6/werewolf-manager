@@ -41,7 +41,6 @@ import type {
   PrivateCard,
   PrivateHand,
   PrivateIdentity,
-  WolfChoice,
 } from './gateway';
 import {
   getGame,
@@ -349,14 +348,6 @@ function toPlayerGameView(
   };
 }
 
-function toWolfChoices(game: DualGame): WolfChoice[] {
-  return getStepActors(game, 'wolf-team').map((card) => ({
-    seat: card.seat,
-    hasChosen: card.key in game.wolfChoices,
-    target: game.wolfChoices[card.key] ?? null,
-  }));
-}
-
 function toInspection(
   game: DualGame,
   board: DualBoardConfiguration,
@@ -395,15 +386,19 @@ export function toPlayerTurn(
   }
 
   const action = game.actions[stepId]?.action ?? null;
-  const wolves = stepId === 'wolf-team' ? toWolfChoices(game) : [];
+  const isWolfTeam = stepId === 'wolf-team';
   return {
     stepId,
     actorName: getNightStep(stepId).actorName,
     cardName: getDualCard(card.roleId).name,
     panel: getStepPanel(game, board, stepId),
     action,
-    teammates: wolves.filter((wolf) => wolf.seat !== seat),
-    ownChoice: wolves.find((wolf) => wolf.seat === seat) ?? null,
+    teammates: isWolfTeam
+      ? getStepActors(game, stepId)
+          .map((actor) => actor.seat)
+          .filter((other) => other !== seat)
+      : [],
+    wolfProposal: isWolfTeam ? game.wolfProposal : null,
     inspection: stepId === 'seer' ? toInspection(game, board, action) : null,
   };
 }
@@ -452,7 +447,7 @@ export function toHostGameView(room: RoomState): HostGameView {
         panel: getStepPanel(game, board, stepId),
         action: recorded?.action ?? null,
         by: recorded?.by ?? null,
-        wolfChoices: stepId === 'wolf-team' ? toWolfChoices(game) : [],
+        wolfProposal: stepId === 'wolf-team' ? game.wolfProposal : null,
         inspection:
           stepId === 'seer'
             ? toInspection(game, board, recorded?.action ?? null)

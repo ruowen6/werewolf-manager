@@ -6,6 +6,7 @@ import {
 import {
   advanceNight,
   announceSettlement,
+  confirmWolfProposal,
   continueAfterCandidate,
   correctCard,
   endDay,
@@ -334,6 +335,8 @@ export class RoomService {
             action: command.action,
           }),
         );
+      case 'confirmWolfProposal':
+        return changeGameAsHost(state, confirmWolfProposal);
       case 'advanceNight':
         return changeGameAsHost(state, (game, board) =>
           advanceNight(game, board, command.stepId, command.passIfMissing),
