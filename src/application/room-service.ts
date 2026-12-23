@@ -5,7 +5,6 @@ import {
 } from '../domain/rooms/board';
 import { correctCard, correctSheriff } from '../domain/dual/corrections';
 import {
-  castBallot,
   closeSettlement,
   continueDay,
   decideBadge,
@@ -17,12 +16,15 @@ import {
 } from '../domain/dual/day';
 import {
   answerSignUp,
-  castElectionBallot,
   continueElection,
   selfDestruct,
-  setCandidacy,
   withdraw,
 } from '../domain/dual/election';
+import {
+  castVote,
+  castVoteAsHost,
+  setCandidacyAsHost,
+} from '../domain/dual/seat-choices';
 import {
   advanceNight,
   confirmWolfProposal,
@@ -101,16 +103,17 @@ export interface RoomServiceDependencies {
   demoNicknames?: readonly string[];
 }
 
-/** Both votes use the same command; which one is open depends on the stage. */
-function castVote(
-  game: DualGame,
-  seat: number,
-  targetSeat: number | null,
-): DualGame {
-  return game.stage === 'election'
-    ? castElectionBallot(game, seat, targetSeat)
-    : castBallot(game, seat, targetSeat);
-}
+/**
+ * The host decides these for one seat while the players are choosing as well.
+ * Every one of those choices changes the room's version, so comparing it would
+ * refuse the host for no reason. They name the vote or step they belong to
+ * instead, and that is what is checked.
+ */
+const COMMANDS_FOR_ONE_SEAT: ReadonlySet<HostCommand['type']> = new Set([
+  'setBallot',
+  'setCandidacy',
+  'submitOwnAction',
+]);
 
 interface Session {
   roomId: string;
@@ -222,7 +225,10 @@ export class RoomService {
       this.#requireSameCommand(repeated, fingerprint);
       return this.#hostView(record.state);
     }
-    if (options.expectedVersion !== record.state.version) {
+    if (
+      !COMMANDS_FOR_ONE_SEAT.has(command.type) &&
+      options.expectedVersion !== record.state.version
+    ) {
       throw new RoomError('VERSION_CONFLICT');
     }
 
@@ -334,11 +340,11 @@ export class RoomService {
         );
       case 'castBallot':
         return changeGameAsPlayer(state, (game) =>
-          castVote(
-            game,
-            getPlayer(state, playerId).seatNumber,
-            command.targetSeat,
-          ),
+          castVote(game, {
+            voteId: command.voteId,
+            seat: getPlayer(state, playerId).seatNumber,
+            targetSeat: command.targetSeat,
+          }),
         );
       case 'answerSignUp':
         return changeGameAsPlayer(state, (game) =>
@@ -470,16 +476,14 @@ export class RoomService {
           decideIdiot(game, board, command.isRevealed),
         );
       case 'setBallot':
-        return changeGameAsHost(state, (game) =>
-          castVote(game, command.seat, command.targetSeat),
-        );
+        return changeGameAsHost(state, (game) => castVoteAsHost(game, command));
       case 'continueElection':
         return changeGameAsHost(state, (game, board) =>
           continueElection(game, board, command.step, command.passIfMissing),
         );
       case 'setCandidacy':
         return changeGameAsHost(state, (game) =>
-          setCandidacy(game, command.seat, command.candidacy),
+          setCandidacyAsHost(game, command),
         );
       case 'setBadge':
         return changeGameAsHost(state, (game, board) =>

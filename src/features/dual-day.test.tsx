@@ -16,6 +16,7 @@ import type {
   RoomGateway,
 } from '../domain/rooms/gateway';
 import { createTestBackend, TEST_DUAL_BOARD } from '../test/room-backend';
+import { toBallotCommand, toPlayerBallot } from '../test/seat-choices';
 
 afterEach(cleanup);
 
@@ -86,7 +87,7 @@ async function startDay(
 }
 
 async function exile(host: RoomGateway, seat: number) {
-  await runAsHost(host, { type: 'setBallot', seat: 1, targetSeat: seat });
+  await runAsHost(host, toBallotCommand(await host.getHostGame(), 1, seat));
   await goOn(host, 'vote', true);
   await goOn(host, 'vote-result', true);
 }
@@ -116,7 +117,7 @@ describe('白天：上帝控制台', () => {
     expect(
       await screen.findByRole('button', { name: '还差 7 人投票' }),
     ).toBeDisabled();
-    await playerAt(2).runPlayerCommand({ type: 'castBallot', targetSeat: 5 });
+    await playerAt(2).runPlayerCommand(await toPlayerBallot(playerAt(2), 5));
     expect(
       await screen.findByRole('button', { name: '还差 6 人投票' }),
     ).toBeDisabled();
@@ -134,6 +135,26 @@ describe('白天：上帝控制台', () => {
         name: /5 号 2 票（2 号、3 号）。弃票：1 号、4 号、5 号、6 号、7 号。5 号票数最多。/,
       }),
     ).toBeVisible();
+  });
+
+  it('上帝的画面落后时不能计票，并在看得见的地方说明原因', async () => {
+    const { host, playerAt } = await startDay('vote', () => true);
+    for (const seat of [1, 2, 3, 4, 5, 6, 7]) {
+      await runAsHost(host, toBallotCommand(await host.getHostGame(), seat, 5));
+    }
+    // The room is polled as usual, but this page never hears of the next vote.
+    const seen = await host.getHostGame();
+    renderRoute('/host', { ...host, getHostGame: () => Promise.resolve(seen) });
+    const count = await screen.findByRole('button', {
+      name: '全部投完，计票',
+    });
+    await playerAt(2).runPlayerCommand(await toPlayerBallot(playerAt(2), 6));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    fireEvent.click(count);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '刚刚有新的变化，已更新到最新，请再确认一次。',
+    );
+    expect((await host.getHostGame()).dayStep).toBe('vote');
   });
 
   it('被放逐的猎人可以开枪时，不让上帝念出来，并能代为决定', async () => {
@@ -209,11 +230,10 @@ describe('炸弹与开局配置', () => {
         upperSeat(candidate, 'bomb') > 0 && upperSeat(candidate, 'crow') > 0,
     );
     const voter = upperSeat(game, 'crow');
-    await runAsHost(host, {
-      type: 'setBallot',
-      seat: voter,
-      targetSeat: upperSeat(game, 'bomb'),
-    });
+    await runAsHost(
+      host,
+      toBallotCommand(await host.getHostGame(), voter, upperSeat(game, 'bomb')),
+    );
     await goOn(host, 'vote', true);
     await goOn(host, 'vote-result', true);
     await runAsHost(host, { type: 'closeSettlement' });
@@ -263,7 +283,7 @@ describe('白天：玩家端', () => {
     fireEvent.click(screen.getByRole('button', { name: '弃票' }));
     expect(await screen.findByText(/你已弃票。/)).toBeVisible();
 
-    await runAsHost(host, { type: 'setBallot', seat: 2, targetSeat: 6 });
+    await runAsHost(host, toBallotCommand(await host.getHostGame(), 2, 6));
     await screen.findByRole('heading', { name: '放逐投票 · 已投 2/7' });
     expect(screen.queryByText(/6 号 1 票/)).not.toBeInTheDocument();
     await goOn(host, 'vote', true);
@@ -302,7 +322,7 @@ describe('白天：玩家端', () => {
       (candidate) => upperSeat(candidate, 'sequence_prince') > 0,
     );
     const prince = upperSeat(game, 'sequence_prince');
-    await runAsHost(host, { type: 'setBallot', seat: 1, targetSeat: prince });
+    await runAsHost(host, toBallotCommand(await host.getHostGame(), 1, prince));
     await goOn(host, 'vote', true);
     renderRoute('/join', playerAt(prince));
     fireEvent.click(await screen.findByRole('button', { name: '打开并行动' }));

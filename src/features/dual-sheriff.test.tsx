@@ -16,6 +16,7 @@ import type {
   RoomGateway,
 } from '../domain/rooms/gateway';
 import { createTestBackend, TEST_SHERIFF_BOARD } from '../test/room-backend';
+import { toCandidacyCommand } from '../test/seat-choices';
 
 afterEach(cleanup);
 
@@ -91,11 +92,10 @@ async function startElection(
 
 async function stand(host: RoomGateway, seats: readonly number[]) {
   for (const seat of seats) {
-    await runAsHost(host, {
-      type: 'setCandidacy',
-      seat,
-      candidacy: 'standing',
-    });
+    await runAsHost(
+      host,
+      toCandidacyCommand(await host.getHostGame(), seat, 'standing'),
+    );
   }
   await goOn(host, 'sign-up');
 }

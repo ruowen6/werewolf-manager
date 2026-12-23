@@ -105,8 +105,10 @@ function CandidateTable({
                 onChange={(event) =>
                   onCommand({
                     type: 'setCandidacy',
+                    step: election.step,
                     seat,
                     candidacy: event.target.value as Candidacy,
+                    expected: candidacy,
                   })
                 }
               >
@@ -165,7 +167,7 @@ export function HostElectionPanel(props: HostDayPanelProps) {
           isBusy={isBusy}
           onCommand={onCommand}
           vote={election}
-          voteKey={`${game.round}:${election.stage}`}
+          voteId={game.voteId}
           label="选择你支持的警长"
         />
       ) : null}
@@ -213,6 +215,7 @@ export function HostElectionPanel(props: HostDayPanelProps) {
       {step === 'vote' && showsData ? (
         <BallotTable
           vote={election}
+          voteId={game.voteId}
           names={names}
           isBusy={isBusy}
           onCommand={onCommand}

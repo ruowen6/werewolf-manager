@@ -72,7 +72,11 @@ interface HostGamePageProps {
   room: HostRoomView;
   isBusy: boolean;
   isOnline: boolean;
-  onCommand: (command: HostCommand) => Promise<boolean>;
+  /** Checked against the version of the game that the host was looking at. */
+  onCommand: (
+    command: HostCommand,
+    expectedVersion: number,
+  ) => Promise<boolean>;
 }
 
 /** Starts over with every step, because it is mounted with the step's key. */
@@ -279,14 +283,24 @@ function CardBoard({
   );
 }
 
+/** Answers may overtake each other; never step back to an older one. */
+function keepNewest(
+  current: HostGameView | null,
+  next: HostGameView,
+): HostGameView {
+  return current && next.version < current.version ? current : next;
+}
+
 export function HostGamePage({
   room,
-  isBusy,
+  isBusy: isSending,
   isOnline,
   onCommand,
 }: HostGamePageProps) {
   const gateway = useRoomGateway();
   const [game, setGame] = useState<HostGameView | null>(null);
+  const [isUpdating, setIsUpdating] = useState(false);
+  const isBusy = isSending || isUpdating;
   const [loadError, setLoadError] = useState('');
   const [showsData, setShowsData] = useState(true);
   const [repeatKey, setRepeatKey] = useState(0);
@@ -303,7 +317,7 @@ export function HostGamePage({
       .getHostGame()
       .then((next) => {
         if (!isCurrent) return;
-        setGame(next);
+        setGame((current) => keepNewest(current, next));
         setLoadError('');
       })
       .catch((error: unknown) => {
@@ -375,7 +389,17 @@ export function HostGamePage({
   };
 
   async function run(command: HostCommand) {
-    const isApplied = await onCommand(command);
+    if (!game) return;
+    // Nothing can be pressed before the page shows what the command has done.
+    setIsUpdating(true);
+    const isApplied = await onCommand(command, game.version);
+    if (isApplied && command.type !== 'closeRoom') {
+      await gateway
+        .getHostGame()
+        .then((next) => setGame((current) => keepNewest(current, next)))
+        .catch(() => undefined);
+    }
+    setIsUpdating(false);
     if (isApplied) {
       setEditedStepId(null);
       setEditedCard(null);

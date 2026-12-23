@@ -215,6 +215,8 @@ export interface DualGame {
   /** Where the day goes on after a shot that a correction has caused. */
   resumeDayStep: DayStep | null;
   vote: DayVote | null;
+  /** Counts every vote that was opened, so that each can be named. */
+  voteNumber: number;
   prince: { isUsed: boolean; offer: 'open' | 'declined' | null };
   revealedIdiotKeys: readonly string[];
   armedBomb: { key: string; seats: readonly number[]; round: number } | null;
@@ -326,6 +328,7 @@ export function createGame(
     dawnQueue: [],
     resumeDayStep: null,
     vote: null,
+    voteNumber: 0,
     prince: { isUsed: false, offer: null },
     revealedIdiotKeys: [],
     armedBomb: null,

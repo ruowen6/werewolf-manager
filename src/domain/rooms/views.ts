@@ -338,6 +338,7 @@ function toPlayerVote(game: DualGame, seat: number): PlayerVoteView | null {
   const isExile = purpose === 'exile';
   const voters = isExile ? getVoters(game) : getElectionVoters(game);
   return {
+    id: game.voteNumber,
     purpose,
     stage: vote.stage,
     candidates: isExile ? getVoteCandidates(game) : getCandidates(game),
@@ -550,6 +551,7 @@ export function toHostGameView(room: RoomState): HostGameView {
   });
 
   return {
+    version: room.version,
     round: game.round,
     stage: game.stage,
     dayStep: game.dayStep,
@@ -604,6 +606,7 @@ export function toHostGameView(room: RoomState): HostGameView {
       game.stage === 'badge' && game.sheriffKey
         ? { key: game.sheriffKey, seats: getBadgeOptions(game, board) }
         : null,
+    voteId: game.voteNumber,
     selfDestructSeats: getSeats(game).filter((seat) =>
       maySelfDestruct(game, seat),
     ),

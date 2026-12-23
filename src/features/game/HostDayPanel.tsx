@@ -5,6 +5,7 @@ import {
   type DayStep,
   type PublicNews,
 } from '../../domain/dual/game';
+import type { Ballot } from '../../domain/dual/seat-choices';
 import type {
   HostCommand,
   HostGameCard,
@@ -154,13 +155,19 @@ interface Ballots {
   ballots: Readonly<Record<number, number | null>>;
 }
 
+function getBallot({ ballots }: Ballots, seat: number): Ballot | null {
+  return seat in ballots ? { targetSeat: ballots[seat] ?? null } : null;
+}
+
 export function BallotTable({
   vote,
+  voteId,
   names,
   isBusy,
   onCommand,
 }: Pick<HostDayPanelProps, 'names' | 'isBusy' | 'onCommand'> & {
   vote: Ballots;
+  voteId: number;
 }) {
   return (
     <section className="game-panel" aria-labelledby="ballots-title">
@@ -189,8 +196,10 @@ export function BallotTable({
                   if (value === 'none') return;
                   onCommand({
                     type: 'setBallot',
+                    voteId,
                     seat,
                     targetSeat: value === 'pass' ? null : Number(value),
+                    expected: getBallot(vote, seat),
                   });
                 }}
               >
@@ -215,14 +224,14 @@ export function BallotTable({
 /** The host votes like everybody else, with seat 1. */
 export function OwnBallot({
   vote,
-  voteKey,
+  voteId,
   label,
   names,
   isBusy,
   onCommand,
 }: Pick<HostDayPanelProps, 'names' | 'isBusy' | 'onCommand'> & {
   vote: Ballots;
-  voteKey: string;
+  voteId: number;
   label?: string;
 }) {
   if (!vote.voters.includes(HOST_SEAT)) return null;
@@ -230,7 +239,7 @@ export function OwnBallot({
     <section className="game-panel" aria-label="你的投票">
       <h3>你的投票</h3>
       <VoteForm
-        key={`${voteKey}:${vote.ballots[HOST_SEAT]}`}
+        key={`${voteId}:${vote.ballots[HOST_SEAT]}`}
         label={label}
         candidates={vote.candidates}
         names={names}
@@ -238,7 +247,13 @@ export function OwnBallot({
         ownTarget={vote.ballots[HOST_SEAT] ?? null}
         isBusy={isBusy}
         onSubmit={(targetSeat) =>
-          onCommand({ type: 'setBallot', seat: HOST_SEAT, targetSeat })
+          onCommand({
+            type: 'setBallot',
+            voteId,
+            seat: HOST_SEAT,
+            targetSeat,
+            expected: getBallot(vote, HOST_SEAT),
+          })
         }
       />
     </section>
@@ -397,11 +412,7 @@ export function HostDayPanel(props: HostDayPanelProps) {
       ) : null}
 
       {dayStep === 'vote' && vote ? (
-        <OwnBallot
-          {...props}
-          vote={vote}
-          voteKey={`${game.round}:${vote.stage}`}
-        />
+        <OwnBallot {...props} vote={vote} voteId={game.voteId} />
       ) : null}
 
       {waitsForPrince && showsData ? (
@@ -460,7 +471,7 @@ export function HostDayPanel(props: HostDayPanelProps) {
       </div>
 
       {dayStep === 'vote' && vote && showsData ? (
-        <BallotTable {...props} vote={vote} />
+        <BallotTable {...props} vote={vote} voteId={game.voteId} />
       ) : null}
       {showsData ? <SelfDestructPanel {...props} /> : null}
     </>

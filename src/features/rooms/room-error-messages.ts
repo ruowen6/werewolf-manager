@@ -17,7 +17,7 @@ const MESSAGES: Record<RoomErrorCode, string> = {
   IDENTITY_NOT_READY: '上帝还没有发牌。',
   INVALID_ACTION: '现在不能这样选择，请换一个。',
   NOT_YOUR_TURN: '现在没有轮到你。',
-  STEP_CHANGED: '上帝已经进入下一个环节。',
+  STEP_CHANGED: '上帝已经进入下一个环节，你刚才的选择没有记录。',
   ACTION_DONE: '这个环节已经有结果，需要更改请告诉上帝。',
   ACTION_MISSING: '这个环节还没有结果。',
   NOTHING_TO_UNDO: '没有可以撤销的操作。',

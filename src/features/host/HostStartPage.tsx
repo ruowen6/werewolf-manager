@@ -120,14 +120,17 @@ export function HostStartPage() {
   }
 
   const runCommand = useCallback(
-    async (command: HostCommand): Promise<boolean> => {
+    async (
+      command: HostCommand,
+      expectedVersion?: number,
+    ): Promise<boolean> => {
       if (!room) return false;
       setIsBusy(true);
       setErrorMessage('');
 
       try {
         const next = await gateway.runHostCommand(command, {
-          expectedVersion: room.version,
+          expectedVersion: expectedVersion ?? room.version,
         });
         setRoom((current) => keepNewest(current, next));
         return true;

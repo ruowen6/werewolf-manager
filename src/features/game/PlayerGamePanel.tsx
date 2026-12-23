@@ -352,7 +352,7 @@ function VoteCard({ game, onCommand }: PlayerGamePanelProps) {
       ) : null}
       {vote.canVote ? (
         <VoteForm
-          key={`${vote.stage}:${vote.ownTarget}`}
+          key={`${vote.id}:${vote.ownTarget}`}
           label={isExile ? undefined : '选择你支持的警长'}
           candidates={vote.candidates}
           names={names}
@@ -360,7 +360,7 @@ function VoteCard({ game, onCommand }: PlayerGamePanelProps) {
           ownTarget={vote.ownTarget}
           isBusy={isBusy}
           onSubmit={(targetSeat) =>
-            void submit({ type: 'castBallot', targetSeat })
+            void submit({ type: 'castBallot', voteId: vote.id, targetSeat })
           }
         />
       ) : (

@@ -5606,3 +5606,16 @@ button[aria-expanded='true'] > .collapsible-chevron {
 .private-actions {
   margin-bottom: 1rem;
 }
+
+/* The host's pages are long, so this stays in sight wherever they tapped. */
+.floating-form-error {
+  position: sticky;
+  z-index: 5;
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  padding: 0.8rem 1rem;
+  border: 1px solid #a34a5d;
+  color: #ffe3e5;
+  background: #4a2136;
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 45%);
+  font-weight: 700;
+}

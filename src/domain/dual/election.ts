@@ -112,6 +112,14 @@ export function withdraw(game: DualGame, seat: number): DualGame {
   };
 }
 
+/** Null: this seat has not answered yet. */
+export function getCandidacy(game: DualGame, seat: number): Candidacy | null {
+  const answer = game.election?.signUps[seat];
+  if (answer === undefined) return null;
+  if (game.election?.withdrawnSeats.includes(seat)) return 'withdrawn';
+  return answer ? 'standing' : 'none';
+}
+
 /** The host acts for somebody or repairs a mistake, until the first vote. */
 export function setCandidacy(
   game: DualGame,
@@ -235,7 +243,10 @@ export function continueElection(
       // game has no sheriff.
       const candidates = getCandidates(game);
       return candidates.length > 1
-        ? toStep(game, 'vote', { ballots: {}, record: null })
+        ? {
+            ...toStep(game, 'vote', { ballots: {}, record: null }),
+            voteNumber: game.voteNumber + 1,
+          }
         : finishElection(game, board, candidates[0] ?? null);
     }
     case 'vote':

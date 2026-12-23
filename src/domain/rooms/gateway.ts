@@ -1,5 +1,6 @@
 import type { PublicStage } from '../dual/day';
 import type { Candidacy } from '../dual/election';
+import type { Ballot } from '../dual/seat-choices';
 import type {
   CardSlot,
   CardStatus,
@@ -74,6 +75,8 @@ export interface PlayerSeat {
 }
 
 export interface PlayerVoteView {
+  /** Names this one vote, so that a late ballot cannot count in the next. */
+  id: number;
   purpose: 'exile' | 'sheriff';
   stage: 'first' | 'pk';
   candidates: readonly number[];
@@ -253,6 +256,8 @@ export interface HostGameStep {
 
 /** Everything about the running game. For the host only. */
 export interface HostGameView {
+  /** The room's version that this shows. Commands are checked against it. */
+  version: number;
   round: number;
   stage: DualGame['stage'];
   dayStep: DayStep;
@@ -279,6 +284,8 @@ export interface HostGameView {
   sheriff: { key: string; seat: number; isDying: boolean } | null;
   /** The sheriff has to pass the badge on or tear it up. */
   badge: { key: string; seats: readonly SeatOption[] } | null;
+  /** Names the latest vote, for the sheriff or for an exile. */
+  voteId: number;
   /** Whose card may blow up right now. */
   selfDestructSeats: readonly number[];
   shooter: { key: string; seats: readonly SeatOption[] } | null;
@@ -335,8 +342,24 @@ export type HostCommand =
   | { type: 'setShot'; targetSeat: number | null }
   | { type: 'setPrince'; isUsed: boolean }
   | { type: 'setIdiot'; isRevealed: boolean }
-  | { type: 'setBallot'; seat: number; targetSeat: number | null }
-  | { type: 'setCandidacy'; seat: number; candidacy: Candidacy }
+  /**
+   * Votes with the host's own card, or for somebody else. `expected` is what
+   * the page showed for this seat: null when it had not voted yet.
+   */
+  | {
+      type: 'setBallot';
+      voteId: number;
+      seat: number;
+      targetSeat: number | null;
+      expected: Ballot | null;
+    }
+  | {
+      type: 'setCandidacy';
+      step: ElectionStep;
+      seat: number;
+      candidacy: Candidacy;
+      expected: Candidacy | null;
+    }
   | { type: 'setBadge'; targetSeat: number | null }
   | { type: 'setSelfDestruct'; seat: number }
   | { type: 'correctSheriff'; seat: number | null }
@@ -360,7 +383,7 @@ export type PlayerCommand =
   | { type: 'submitShot'; targetSeat: number | null }
   | { type: 'submitPrince'; isUsed: boolean }
   | { type: 'submitIdiot'; isRevealed: boolean }
-  | { type: 'castBallot'; targetSeat: number | null }
+  | { type: 'castBallot'; voteId: number; targetSeat: number | null }
   | { type: 'answerSignUp'; isStanding: boolean }
   | { type: 'withdrawFromElection' }
   | { type: 'submitBadge'; targetSeat: number | null }
@@ -372,7 +395,11 @@ export interface IdempotentOptions {
 }
 
 export interface HostCommandOptions extends IdempotentOptions {
-  /** The version the host was looking at when they decided. */
+  /**
+   * The version the host was looking at when they decided. Choices for a single
+   * seat are checked by what they expect themselves instead, because players
+   * choose at the same time.
+   */
   expectedVersion: number;
 }
 

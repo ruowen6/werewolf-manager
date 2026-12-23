@@ -82,6 +82,7 @@ function runDawnQueue(game: DualGame, board: DualBoardConfiguration): DualGame {
 function openVote(game: DualGame, pkSeats: readonly number[] = []): DualGame {
   return {
     ...toDay(game, 'vote'),
+    voteNumber: game.voteNumber + 1,
     vote: {
       stage: pkSeats.length > 0 ? 'pk' : 'first',
       pkSeats,

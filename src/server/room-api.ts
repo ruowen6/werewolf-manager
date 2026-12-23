@@ -15,6 +15,9 @@ const ruleSelections = z.record(z.string().max(64), z.string().max(64));
 
 const stepId = z.enum(NIGHT_STEP_IDS);
 const targetSeat = z.number().int().nullable();
+const voteId = z.number().int();
+const electionStep = z.enum(['sign-up', 'speeches', 'vote', 'vote-result']);
+const candidacy = z.enum(['none', 'standing', 'withdrawn']);
 const nightAction = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('target'), seat: targetSeat }),
   z.strictObject({
@@ -92,13 +95,15 @@ const hostCommandBody = z.strictObject({
     }),
     z.strictObject({
       type: z.literal('continueElection'),
-      step: z.enum(['sign-up', 'speeches', 'vote', 'vote-result']),
+      step: electionStep,
       passIfMissing: z.boolean(),
     }),
     z.strictObject({
       type: z.literal('setCandidacy'),
+      step: electionStep,
       seat: seatNumber,
-      candidacy: z.enum(['none', 'standing', 'withdrawn']),
+      candidacy,
+      expected: candidacy.nullable(),
     }),
     z.strictObject({ type: z.literal('setBadge'), targetSeat }),
     z.strictObject({ type: z.literal('setSelfDestruct'), seat: seatNumber }),
@@ -108,8 +113,10 @@ const hostCommandBody = z.strictObject({
     z.strictObject({ type: z.literal('setIdiot'), isRevealed: z.boolean() }),
     z.strictObject({
       type: z.literal('setBallot'),
+      voteId,
       seat: seatNumber,
       targetSeat,
+      expected: z.strictObject({ targetSeat }).nullable(),
     }),
     z.strictObject({
       type: z.literal('correctCard'),
@@ -146,7 +153,7 @@ const playerCommandBody = z.strictObject({
     z.strictObject({ type: z.literal('submitShot'), targetSeat }),
     z.strictObject({ type: z.literal('submitPrince'), isUsed: z.boolean() }),
     z.strictObject({ type: z.literal('submitIdiot'), isRevealed: z.boolean() }),
-    z.strictObject({ type: z.literal('castBallot'), targetSeat }),
+    z.strictObject({ type: z.literal('castBallot'), voteId, targetSeat }),
     z.strictObject({
       type: z.literal('answerSignUp'),
       isStanding: z.boolean(),
