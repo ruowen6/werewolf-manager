@@ -22,7 +22,7 @@ const MESSAGES: Record<RoomErrorCode, string> = {
   ACTION_MISSING: '这个环节还没有结果。',
   NOTHING_TO_UNDO: '没有可以撤销的操作。',
   SESSION_INVALID: '房间已经失效：可能超过 24 小时，或房间服务重启过。',
-  VERSION_CONFLICT: '名单刚刚有变化，已更新到最新，请再确认一次。',
+  VERSION_CONFLICT: '刚刚有新的变化，已更新到最新，请再确认一次。',
   IDEMPOTENCY_KEY_REUSED: '这次操作没有被识别，请再试一次。',
   DEMO_PLAYERS_DISABLED: '当前服务没有开启演示玩家。',
   TOO_MANY_ATTEMPTS: '房间号连续输错太多次，请一分钟后再试。',
