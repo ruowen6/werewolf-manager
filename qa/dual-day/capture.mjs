@@ -34,6 +34,8 @@ const devices = [];
 try {
   const host = await openDevice('host', '/host', 390, 844);
   devices.push(host);
+  // The election has its own walkthrough in qa/dual-sheriff.
+  await host.choose('input[name="sheriff-election"][value="disabled"]');
   await host.click('确认配置并创建房间');
   await host.waitFor('房间已创建');
   const code = await host.evaluate(

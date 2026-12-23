@@ -122,7 +122,7 @@ export async function connectDevices({ appOrigin, debuggingPort, directory }) {
       throw new Error(`${name}: timed out waiting for ${label}`);
     }
 
-    const visibleText = `[...document.querySelectorAll('h1, h2, h3, p, strong, small, span, button, dd')]
+    const visibleText = `[...document.querySelectorAll('h1, h2, h3, p, li, strong, small, span, button, dd')]
       .filter((element) => element.offsetParent !== null || element.closest('.role-dialog'))
       .map((element) => element.textContent).join('\\n')`;
 
@@ -151,6 +151,19 @@ export async function connectDevices({ appOrigin, debuggingPort, directory }) {
             .set.call(input, ${JSON.stringify(value)});
           input.dispatchEvent(new Event('input', { bubbles: true }));
         })()`);
+      },
+      /** Picks a radio button or an entry of a select by its value. */
+      async choose(selector, value) {
+        const field = `document.querySelector(${JSON.stringify(selector)})`;
+        await until(`${field} && !${field}.disabled`, selector);
+        await evaluate(`(() => {
+          const field = ${field};
+          if (field.type === 'radio') return field.click();
+          Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')
+            .set.call(field, ${JSON.stringify(value ?? '')});
+          field.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        await sleep(120);
       },
       async screenshot(filename, selector) {
         await evaluate(
