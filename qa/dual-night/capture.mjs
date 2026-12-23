@@ -109,18 +109,18 @@ try {
         pictures.add('waiting');
         await host.screenshot('02-host-waiting-390.png');
       }
-      for (const seat of step.seats) {
-        if (seat === 1) {
-          await choose(host, `${CONSOLE} .game-panel`, attackSeat);
-          await sleep(200);
-          continue;
-        }
-        const player = players[seat - 2];
+      // One wolf chooses for the team; every other step has a single actor.
+      const isWolfTeam = step.actorName === '狼人行动';
+      const chooser = step.seats.find((seat) => seat !== 1) ?? 1;
+      if (chooser === 1) {
+        await choose(host, `${CONSOLE} .game-panel`, attackSeat);
+      } else {
+        const player = players[chooser - 2];
         actors.add(player.name);
         await player.click('打开并行动');
         await player.waitFor('仅自己可见');
         await sleep(150);
-        const kind = step.actorName.includes('狼人') ? 'wolf' : 'other';
+        const kind = isWolfTeam ? 'wolf' : 'other';
         if (!pictures.has(kind)) {
           pictures.add(kind);
           await player.screenshot(
@@ -129,11 +129,12 @@ try {
           );
         }
         await choose(player, '.turn-card', attackSeat);
-        await player.waitFor(
-          step.seats.length > 1 && seat !== step.seats.at(-1)
-            ? '正在等待队友'
-            : '已记录',
-        );
+        if (isWolfTeam) {
+          await host.waitFor(`狼人决定刀 ${attackSeat} 号，确认吗？`);
+          await host.screenshot('09-host-wolf-confirmation-390.png');
+          await host.click(`确认刀 ${attackSeat} 号`, '.wolf-confirmation');
+        }
+        await player.waitFor('已记录');
       }
       if (step.actorName === '狼人行动') hasAttack = true;
     }
