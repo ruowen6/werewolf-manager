@@ -432,6 +432,14 @@ const SCENARIOS = {
     );
     await host.click('发言结束，开始投票');
     await host.waitFor('还差');
+    await expectLine(`自爆的 ${wolf} 号不能投`);
+    await at(wolf).waitFor('你不能参加这次投票');
+    assert(
+      (await host.evaluate(
+        `document.querySelector('#ballot-${wolf}') === null && document.querySelector('#ballot-${king}') !== null`,
+      )) === true,
+      'whoever blew up has no ballot, the others do',
+    );
     await host.click('没投的记为弃票，计票');
     await host.click('念完了，结束竞选');
     await host.click('公布第 1 夜的结果');
