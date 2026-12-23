@@ -122,7 +122,7 @@ export async function connectDevices({ appOrigin, debuggingPort, directory }) {
       throw new Error(`${name}: timed out waiting for ${label}`);
     }
 
-    const visibleText = `[...document.querySelectorAll('h1, h2, h3, p, li, strong, small, span, button, dd')]
+    const visibleText = `[...document.querySelectorAll('h1, h2, h3, p, li, strong, small, span, button, dt, dd')]
       .filter((element) => element.offsetParent !== null || element.closest('.role-dialog'))
       .map((element) => element.textContent).join('\\n')`;
 

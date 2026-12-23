@@ -5,7 +5,8 @@
 //
 //   elected  a sheriff is elected and votes with 1.5 votes by day
 //   tie      two ties, so that the game has no sheriff
-//   blast    the wolf blows up during the election, which goes on a day later
+//   blast    the wolf blows up during the election and points at somebody; the
+//            election goes on a day later, and two nights' silence is kept
 //   badge    the sheriff dies in the first night and passes the badge on
 //   bomb     the exiled bomb kills its voters, the sheriff among them
 //
@@ -62,8 +63,8 @@ const seatOf = (roleName) =>
 const lowerSeats = (seat) =>
   [2, 3, 4, 5, 6, 7].filter((other) => other !== seat);
 
-/** Opens a room whose players put the wanted card on top if they hold it. */
-async function startGame(wantedRole) {
+/** Opens a room whose players put a wanted card on top if they hold one. */
+async function startGame(...wantedRoles) {
   host = await openDevice('host', '/host', 390, 844);
   devices.push(host);
   await host.click('确认配置并创建房间');
@@ -91,9 +92,11 @@ async function startGame(wantedRole) {
     players.map(async (player) => {
       await player.click('查看我的牌');
       await player.waitFor('交换上下牌');
-      const isBelow = await player.evaluate(
-        `document.querySelectorAll('.dual-hand-card')[1].textContent.includes(${JSON.stringify(wantedRole)})`,
-      );
+      const isBelow = await player.evaluate(`(() => {
+        const isWanted = [...document.querySelectorAll('.dual-hand-card')].map((card) =>
+          ${JSON.stringify(wantedRoles)}.some((role) => card.querySelector('.dual-hand-card__role').textContent.includes(role)));
+        return isWanted[1] && !isWanted[0];
+      })()`);
       if (isBelow) await player.click('交换上下牌');
       await player.click('确认这个顺序');
       await player.click('隐藏我的牌');
@@ -103,21 +106,31 @@ async function startGame(wantedRole) {
   await host.waitFor('场上身份');
 }
 
-/** Ends the night. The host records the attack for the wolves, if any. */
-async function playNight(attackedSeat = null) {
+/**
+ * Ends the night. The host records the attack and the silence, if there is
+ * somebody to decide about them. Resolves to whether there was an attack.
+ */
+async function playNight({ attack = null, silence = null, onWolves } = {}) {
   await host.waitFor('夜');
+  const choices = [
+    { line: '禁言长老请睁眼', actor: '禁言长老', seat: silence },
+    { line: '除隐狼以外的狼人', actor: '狼人', seat: attack },
+  ];
   let hasAttacked = false;
   for (;;) {
-    const isWolfStep = (await readLine()).includes('除隐狼以外的狼人');
-    if (isWolfStep && attackedSeat !== null && !hasAttacked) {
-      hasAttacked = await hasButton('记为放弃');
-      if (hasAttacked) {
-        await host.click('更正狼人的选择');
+    const line = await readLine();
+    const choice = choices.find((item) => line.includes(item.line));
+    if (choice && !choice.isDone) {
+      choice.isDone = true;
+      if (choice.actor === '狼人') await onWolves?.();
+      if (choice.seat !== null && (await hasButton('记为放弃'))) {
+        await host.click(`更正${choice.actor}的选择`);
         await host.click(
-          `${attackedSeat} 号`,
+          `${choice.seat} 号`,
           '.night-record__editor .seat-grid',
         );
         await host.click('确认', '.night-record__editor .night-form__actions');
+        if (choice.actor === '狼人') hasAttacked = true;
       }
     }
     const pressed = await host.clickAny(
@@ -131,6 +144,19 @@ async function playNight(attackedSeat = null) {
       CONSOLE,
     );
     if (!pressed.includes('环节')) return hasAttacked;
+  }
+}
+
+/** Goes on until the speeches; whoever may shoot declines. */
+async function goToSpeeches() {
+  while (!(await readLine()).includes('现在开始发言')) {
+    await host.evaluate(
+      `document.querySelector('[aria-label="等待决定"] details')?.setAttribute('open', '')`,
+    );
+    await host.clickAny(
+      ['不开枪', '继续结算', '公布结果，继续', '念完了，继续'],
+      CONSOLE,
+    );
   }
 }
 
@@ -152,11 +178,14 @@ async function vote(title, ballots, beforeCount) {
   await Promise.all(
     Object.entries(ballots).map(async ([voter, target]) => {
       const seat = Number(voter);
-      const scope = seat === 1 ? '[aria-label="你的投票"]' : '.vote-card';
       const device = at(seat);
-      if (seat !== 1) await device.waitFor(`${title} · 已投`);
-      await device.click(`${target} 号`, `${scope} .seat-grid`);
-      await device.click('投给', scope);
+      await device.waitFor(`${title} · 已投`);
+      if (target === null) {
+        await device.click('弃票', '.vote-card');
+        return;
+      }
+      await device.click(`${target} 号`, '.vote-card .seat-grid');
+      await device.click('投给', '.vote-card');
     }),
   );
   // The host's page refuses to go on while it is behind the players.
@@ -232,8 +261,14 @@ const SCENARIOS = {
     await host.waitFor('上警的是 2 号、3 号，');
     await host.click('发言结束，开始投票');
     await players[2].waitFor('你不能参加这次投票');
-    await vote('警长投票', { 1: 3, 5: 3, 6: 2, 7: 3 });
-    await expectLine('3 号 3 票', '3 号当选警长');
+    assert(
+      !(await host.evaluate(
+        `Boolean(document.querySelector('[aria-label="你的投票"], #ballot-1'))`,
+      )),
+      'the host has no ballot',
+    );
+    await vote('警长投票', { 5: 3, 6: 2, 7: 3 });
+    await expectLine('3 号 2 票', '3 号当选警长');
     await host.screenshot('04-host-election-result-390.png');
     await host.click('念完了，结束竞选');
     await host.click('天亮，公布结果');
@@ -241,10 +276,10 @@ const SCENARIOS = {
     await host.click('念完了，继续');
     await host.click('发言结束，开始投票');
     await players[0].waitFor('警长 3 号的票算 1.5 票');
-    await vote('放逐投票', { 1: 4, 2: 5, 3: 4, 4: 5, 5: 4, 6: 5, 7: 5 }, () =>
-      expectRefusedCount(7, '.vote-card', [5], '10-host-refused-390.png'),
+    await vote('放逐投票', { 2: 5, 3: 4, 4: 5, 5: 4, 6: 5, 7: 4 }, () =>
+      expectRefusedCount(7, '.vote-card', [4], '10-host-refused-390.png'),
     );
-    await expectLine('4 号 3.5 票', '警长 3 号算 1.5 票', '5 号 4 票');
+    await expectLine('4 号 3.5 票', '警长 3 号算 1.5 票', '5 号 3 票');
   },
 
   async tie() {
@@ -255,7 +290,7 @@ const SCENARIOS = {
     await players[2].click('确认退水', '.role-dialog');
     await host.waitFor('上警的是 2 号、3 号，');
     await host.click('发言结束，开始投票');
-    await vote('警长投票', { 1: 2, 5: 3, 6: 2, 7: 3 });
+    await vote('警长投票', { 5: 3, 6: 2, 7: null });
     await expectLine('2 号、3 号平票，进入 PK 台');
     await host.click('念完了，进入 PK');
     await expectLine('PK 台上，请依次再发言一轮');
@@ -263,12 +298,12 @@ const SCENARIOS = {
     await players[0].waitFor('你不能参加这次投票');
     // Whoever has withdrawn may vote again.
     await players[2].waitFor('请先选择一名玩家');
-    await vote('警长 PK 投票', { 1: 2, 4: 3, 5: 3, 6: 2, 7: 3 });
-    // Three to two would elect somebody, so the host corrects one ballot.
+    await vote('警长 PK 投票', { 4: 3, 5: 3, 6: 2, 7: 3 });
+    // Three to one would elect somebody, so the host corrects one ballot.
     await expectLine('3 号当选警长');
     await host.click('撤销上次操作');
     await host.waitFor('逐票记录');
-    await host.choose('#ballot-7', 'pass');
+    await host.choose('#ballot-7', '2');
     await sleep(300);
     await host.click('全部投完，计票');
     await expectLine('再次平票，警徽流失，本局没有警长');
@@ -283,47 +318,62 @@ const SCENARIOS = {
   },
 
   async blast() {
-    await startGame('普狼');
+    await startGame('普狼', '狼王', '禁言长老');
     const wolf = await seatOf('普狼');
-    if (!wolf) return false;
-    const [victim, first, second, late] = lowerSeats(wolf);
-    const hasAttack = await playNight(victim);
-    await signUp([first, second]);
+    const king = await seatOf('狼王');
+    const elder = await seatOf('禁言长老');
+    if (Math.min(wolf, king, elder) < 2) return false;
+    const [victim, second, third] = [2, 3, 4, 5, 6, 7].filter(
+      (seat) => ![wolf, king, elder].includes(seat),
+    );
+    await playNight({ attack: victim, silence: second });
+    await signUp([second, third]);
     await expectLine('请依次发言');
     await sleep(1700);
-    if (wolf === 1) {
-      await host.click('可以自爆的牌').catch(() => {});
-      await host.evaluate(
-        "[...document.querySelectorAll('.game-console details')].forEach((item) => { item.open = true; })",
-      );
-      await host.click('1 号 上帝（你） 自爆');
-      await host.click('确认自爆', '.role-dialog');
-    } else {
-      const open =
-        "document.querySelector('.private-actions').setAttribute('open', '')";
-      await at(wolf).evaluate(open);
-      await at(victim).evaluate(open);
-      await at(wolf).screenshot(
-        '05-player-self-destruct.png',
-        '.private-actions',
-      );
-      await at(victim).waitFor('没有可以在发言时使用的技能');
-      await at(wolf).click('自爆', '.private-actions');
-      await at(wolf).click('确认自爆', '.role-dialog');
-    }
+
+    const open =
+      "document.querySelector('.private-actions').setAttribute('open', '')";
+    await at(wolf).evaluate(open);
+    await at(victim).evaluate(open);
+    await at(victim).waitFor('没有可以在发言时使用的技能');
+    await at(wolf).click(`${second} 号`, '.private-actions .seat-grid');
+    await at(wolf).screenshot(
+      '05-player-self-destruct.png',
+      '.private-actions',
+    );
+    await at(wolf).click(`自爆，指刀 ${second} 号`, '.private-actions');
+    await at(wolf).click('确认自爆', '.role-dialog');
     await expectLine(`${wolf} 号自爆，立刻入夜`);
+    await host.waitFor(`${wolf} 号指刀 ${second} 号，今晚会显示给选刀的狼`);
     await at(victim).waitFor('有人自爆');
     assert(
       players.every(
         (player, index) =>
           index + 2 === wolf ||
-          !receivedBy(player.name).includes('"canSelfDestruct":true'),
+          !receivedBy(player.name).includes('"selfDestruct":{'),
       ),
       'nobody else ever received who could blow up',
     );
     await host.click('天黑，进入下一夜');
-    const hasSecondAttack = await playNight(late);
+    await playNight({
+      attack: third,
+      silence: king,
+      async onWolves() {
+        await host.waitFor('自爆指刀');
+        await at(king).click('打开并行动');
+        await at(king).waitFor(`${wolf} 号自爆时指刀 ${second} 号`);
+        await at(king).screenshot('11-wolf-pointed.png', '.turn-card');
+      },
+    });
     await expectLine('继续警长竞选', '请从刚才发言的玩家继续');
+    assert(
+      players.every(
+        (player, index) =>
+          index + 2 === king ||
+          !receivedBy(player.name).includes('"pointedAttack":{'),
+      ),
+      'only the wolf that chooses the attack received whom to attack',
+    );
     assert(
       players.every(
         (player) => !receivedBy(player.name).includes('"deadSeats"'),
@@ -336,26 +386,35 @@ const SCENARIOS = {
     await host.click('念完了，结束竞选');
     await host.click('公布第 1 夜的结果');
     await expectLine(
-      hasAttack ? `第 1 夜死亡的是 ${victim} 号玩家` : '第 1 夜是平安夜',
+      `第 1 夜死亡的是 ${victim} 号玩家`,
+      `${second} 号玩家今天被禁言`,
+      '请死亡的玩家发表遗言',
     );
     await host.click('念完了，继续');
     await host.click('天亮，公布结果');
     await expectLine(
-      hasSecondAttack ? `昨夜死亡的是 ${late} 号玩家` : '昨夜是平安夜',
+      `昨夜死亡的是 ${third} 号玩家`,
+      `${king} 号玩家今天被禁言`,
     );
     assert(
       !(await readLine()).includes('遗言'),
       'the dead of the second night have no last words',
     );
-    const reader = at(first);
-    await reader.waitFor(hasSecondAttack ? '昨夜死亡的是' : '昨夜是平安夜');
-    await reader.screenshot('08-player-two-nights-375.png', '.news-list');
+    await at(second).waitFor('昨夜死亡的是');
+    await at(second).screenshot('08-player-two-nights-375.png', '.news-list');
+    await goToSpeeches();
+    const silenced = [second, king]
+      .sort((first, last) => first - last)
+      .map((seat) => `${seat} 号`)
+      .join('、');
+    await expectLine(`${silenced}被禁言，只能用手势`);
+    await host.screenshot('12-host-two-silenced-390.png');
     return true;
   },
 
   async badge() {
     await startGame('普狼');
-    const hasAttack = await playNight(3);
+    const hasAttack = await playNight({ attack: 3 });
     if (!hasAttack) return false;
     await signUp([3]);
     await expectLine('只有 3 号竞选，3 号自动当选警长');
@@ -416,7 +475,7 @@ try {
   if (!play) throw new Error(`unknown scenario ${scenario}`);
   // Deals are random: a few times the card that is needed is not awake.
   for (let attempt = 0; (await play()) === false; attempt += 1) {
-    if (attempt === 4) throw new Error('no suitable deal');
+    if (attempt === 7) throw new Error('no suitable deal');
     await Promise.all(devices.splice(0).map((device) => device.close()));
   }
   assert(

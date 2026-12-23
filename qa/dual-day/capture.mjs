@@ -1,7 +1,7 @@
 /* global console, process */
 
 // Plays whole days until one side wins: nights pass without an attack, and
-// every day all seven people vote on their own devices. The vote goes to
+// every day the six players vote on their own devices. The vote goes to
 // whoever stands between the villagers and a wolf card, so good wins.
 //
 //   node qa/dual-day/capture.mjs [app origin] [Chrome debugging port]
@@ -164,10 +164,6 @@ try {
         await player.waitFor(`你投了 ${target.seat} 号`);
       }),
     );
-    if (alive.has(1)) {
-      await host.waitFor('还差 1 人投票').catch(() => {});
-      await host.click('弃票', '[aria-label="你的投票"]');
-    }
     await host.waitFor('全部投完，计票');
     await picture(host, '02-host-ballots-390.png', '.ballot-list');
     await host.click('全部投完，计票');
