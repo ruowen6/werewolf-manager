@@ -3,6 +3,7 @@ import { RoomError } from '../rooms/errors';
 import {
   BOMB_SKILLS_FIELD,
   SEER_RESULT_FIELD,
+  SHERIFF_FIELD,
   WITCH_BOTH_POTIONS_FIELD,
   WITCH_FIRST_NIGHT_SELF_SAVE_FIELD,
   WITCH_LATER_SELF_SAVE_FIELD,
@@ -81,20 +82,57 @@ export interface DayVote {
   record: VoteRecord | null;
 }
 
+export type ElectionStep = 'sign-up' | 'speeches' | 'vote' | 'vote-result';
+
+/**
+ * The sheriff is elected after the first night, before anybody hears who died.
+ * When a wolf blows up meanwhile, the election goes on after the next night.
+ */
+export interface Election {
+  step: ElectionStep;
+  stage: 'first' | 'pk';
+  /** Seat to whether the player stands. Whoever stood has no first vote. */
+  signUps: Readonly<Record<number, boolean>>;
+  withdrawnSeats: readonly number[];
+  pkSeats: readonly number[];
+  ballots: Readonly<Record<number, number | null>>;
+  record: VoteRecord | null;
+  blastCount: number;
+  /** Goes on where a wolf has interrupted it, until the next step. */
+  isResumed: boolean;
+}
+
+/**
+ * A night whose choices are recorded but not settled. Its effects name cards,
+ * so they never move on to a card that wakes up later.
+ */
+export interface HeldNight {
+  round: number;
+  effects: readonly NewEffect[];
+  silencedSeat: number | null;
+}
+
 /** What everybody may know. Nothing here names a card or a cause. */
 export type PublicNews =
   | {
       type: 'night';
+      round: number;
       deadSeats: readonly number[];
       silencedSeat: number | null;
     }
   | { type: 'shot'; bySeat: number; targetSeat: number }
   | {
       type: 'deaths';
-      kind: Exclude<WindowKind, 'night'>;
+      kind: Exclude<WindowKind, 'night' | 'blast'>;
       seats: readonly number[];
     }
   | { type: 'vote'; record: VoteRecord }
+  | { type: 'election-vote'; record: VoteRecord }
+  /** Null: this game has no sheriff. */
+  | { type: 'sheriff'; seat: number | null }
+  /** Null: the badge was torn up. */
+  | { type: 'badge'; bySeat: number; toSeat: number | null }
+  | { type: 'blast'; seat: number }
   | { type: 'prince'; seat: number }
   | { type: 'idiot'; seat: number }
   | { type: 'no-exile' };
@@ -125,6 +163,12 @@ export type GameLogEntry =
   | { type: 'prince'; round: number; key: string; isUsed: boolean }
   | { type: 'idiot'; round: number; key: string; isRevealed: boolean }
   | { type: 'no-exile'; round: number }
+  | { type: 'candidates'; round: number; seats: readonly number[] }
+  | { type: 'withdrawn'; round: number; seat: number }
+  | { type: 'election-vote'; round: number; record: VoteRecord }
+  | { type: 'sheriff'; round: number; seat: number | null }
+  | { type: 'badge'; round: number; key: string; toKey: string | null }
+  | { type: 'sheriff-corrected'; round: number; seat: number | null }
   | {
       type: 'corrected';
       round: number;
@@ -136,8 +180,12 @@ export type GameLogEntry =
 
 export interface DualGame {
   round: number;
-  /** `shooting` waits for a dead gun card, inside an open window. */
-  stage: 'night' | 'settling' | 'shooting' | 'day' | 'over';
+  /**
+   * `shooting` waits for a dead gun card, inside an open window. `badge` waits
+   * for the sheriff whose card dies, before that death takes effect.
+   */
+  stage:
+    'night' | 'election' | 'settling' | 'shooting' | 'badge' | 'day' | 'over';
   /** Index into this night's steps. */
   stepIndex: number;
   cards: readonly GameCard[];
@@ -146,6 +194,12 @@ export interface DualGame {
   wolfProposal: WolfProposal | null;
   lastTargets: Readonly<Partial<Record<'elder' | 'crow', number | null>>>;
   cursedSeat: number | null;
+  /** The oldest first. Settled one by one once there is no election. */
+  heldNights: readonly HeldNight[];
+  /** Null before the first night has ended and once it is over. */
+  election: Election | null;
+  /** The badge belongs to a card, not to its holder. */
+  sheriffKey: string | null;
   delayedDeaths: readonly DelayedDeath[];
   /** The card that the last day's vote killed, for the gravedigger. */
   lastExiledKey: string | null;
@@ -259,6 +313,9 @@ export function createGame(
     wolfProposal: null,
     lastTargets: {},
     cursedSeat: null,
+    heldNights: [],
+    election: null,
+    sheriffKey: null,
     delayedDeaths: [],
     lastExiledKey: null,
     pendingShotKeys: [],
@@ -294,6 +351,17 @@ export function getActiveCard(game: DualGame, seat: number): GameCard | null {
 
 export function getSeats(game: DualGame): number[] {
   return [...new Set(game.cards.map((card) => card.seat))];
+}
+
+/** The badge gives no vote and no weight while its card is not active. */
+export function getSheriffSeat(game: DualGame): number | null {
+  if (!game.sheriffKey) return null;
+  const card = getCard(game, game.sheriffKey);
+  return card.status === 'active' ? card.seat : null;
+}
+
+export function hasSheriffRule(board: DualBoardConfiguration): boolean {
+  return board.ruleSelections[SHERIFF_FIELD] === 'enabled';
 }
 
 /** Out for good: every card of this seat is dead. */
@@ -359,6 +427,19 @@ export function getSeatOptions(
   }));
 }
 
+/** Also by an earlier night that nobody has heard about yet. */
+function isPoisoned(game: DualGame, card: GameCard): boolean {
+  return (
+    card.seat === getPoisonedSeat(game) ||
+    game.heldNights.some((night) =>
+      night.effects.some(
+        (effect) =>
+          effect.type === 'poison' && effect.targetKeys.includes(card.key),
+      ),
+    )
+  );
+}
+
 function canShoot(game: DualGame, roleId: string): boolean {
   const card = game.cards.find(
     (candidate) => candidate.status === 'active' && candidate.roleId === roleId,
@@ -366,7 +447,7 @@ function canShoot(game: DualGame, roleId: string): boolean {
   return (
     card !== undefined &&
     (card.resources.shot ?? 0) > 0 &&
-    card.seat !== getPoisonedSeat(game)
+    !isPoisoned(game, card)
   );
 }
 
@@ -756,6 +837,10 @@ export function withWindow(
 ): DualGame {
   const isSettled = (effect: Effect) => effect.status !== 'queued';
   const settledBefore = game.window?.effects.filter(isSettled).length ?? 0;
+  const round =
+    window.kind === 'night'
+      ? (game.heldNights[0]?.round ?? game.round)
+      : game.round;
   const shooterKey = getNextShooterKey(game, board, window);
   return {
     ...game,
@@ -770,14 +855,14 @@ export function withWindow(
         .slice(settledBefore)
         .map((effect) => ({
           type: 'effect' as const,
-          round: game.round,
+          round,
           effect,
         })),
       ...(window.candidate
         ? [
             {
               type: 'candidate' as const,
-              round: game.round,
+              round,
               winner: window.candidate.winner,
             },
           ]
@@ -818,14 +903,8 @@ export function spend(
   );
 }
 
-/**
- * Turns the night's choices into effects: the attack first, then the poison.
- * Nobody dies yet; the result stays with the host until it is announced.
- */
-export function settleNight(
-  game: DualGame,
-  board: DualBoardConfiguration,
-): DualGame {
+/** Turns the night's choices into effects: the attack first, then the poison. */
+function recordNight(game: DualGame, board: DualBoardConfiguration): DualGame {
   requireStage(game, 'night');
   const stepIds = getNightStepIds(game.round, board);
   if (game.stepIndex !== stepIds.length) throw new RoomError('ACTION_MISSING');
@@ -902,15 +981,93 @@ export function settleNight(
     const action = game.actions[stepId]?.action;
     return action?.kind === 'target' ? action.seat : null;
   };
-  const next: DualGame = {
+  return {
     ...game,
     cards,
     delayedDeaths,
     lastTargets: { elder: targetOf('elder'), crow: targetOf('crow') },
     cursedSeat: targetOf('crow'),
+    heldNights: [
+      ...game.heldNights,
+      { round: game.round, effects, silencedSeat: targetOf('elder') },
+    ],
+    news: [],
     log: [...game.log, ...log],
   };
-  return openWindow(next, board, 'night', effects);
+}
+
+/** Whether the election starts, or goes on, when this night has ended. */
+export function isElectionNext(
+  game: DualGame,
+  board: DualBoardConfiguration,
+): boolean {
+  return game.election !== null || (game.round === 1 && hasSheriffRule(board));
+}
+
+const NEW_ELECTION: Election = {
+  step: 'sign-up',
+  stage: 'first',
+  signUps: {},
+  withdrawnSeats: [],
+  pkSeats: [],
+  ballots: {},
+  record: null,
+  blastCount: 0,
+  isResumed: false,
+};
+
+/**
+ * Nobody dies yet: the result stays with the host until it is announced. While
+ * there is an election it is not even settled, and nobody hears of it.
+ */
+export function settleNight(
+  game: DualGame,
+  board: DualBoardConfiguration,
+): DualGame {
+  const recorded = recordNight(game, board);
+  return isElectionNext(game, board)
+    ? {
+        ...recorded,
+        stage: 'election',
+        election: game.election
+          ? { ...game.election, isResumed: true }
+          : NEW_ELECTION,
+      }
+    : settleHeldNight(recorded, board);
+}
+
+export function settleHeldNight(
+  game: DualGame,
+  board: DualBoardConfiguration,
+): DualGame {
+  const [night] = game.heldNights;
+  if (!night) throw new RoomError('INVALID_PHASE');
+  // Cards that have died since, by a blast or an earlier night, die only once.
+  const effects = night.effects
+    .map((effect) => ({
+      ...effect,
+      targetKeys: effect.targetKeys.filter(
+        (key) => getCard(game, key).status !== 'dead',
+      ),
+    }))
+    .filter((effect) => effect.targetKeys.length > 0);
+  // Poison takes the gun even when it reaches a card that is already dying.
+  const poisonedKeys = night.effects
+    .filter((effect) => effect.type === 'poison')
+    .flatMap((effect) => effect.targetKeys);
+  const pendingShotKeys = game.pendingShotKeys.filter(
+    (key) => !poisonedKeys.includes(key),
+  );
+  return openWindow(
+    {
+      ...game,
+      pendingShotKeys,
+      cards: wakeLowerCards(game.cards, pendingShotKeys),
+    },
+    board,
+    'night',
+    effects,
+  );
 }
 
 export function continueAfterCandidate(
@@ -948,11 +1105,10 @@ export function startNight(game: DualGame): DualGame {
     round: game.round + 1,
     stage: 'night',
     stepIndex: 0,
-    cards: wakeLowerCards(game.cards, []),
+    cards: wakeLowerCards(game.cards, game.pendingShotKeys),
     actions: {},
     wolfProposal: null,
     cursedSeat: null,
-    pendingShotKeys: [],
     window: null,
     shooterKey: null,
     vote: null,

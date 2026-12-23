@@ -2,6 +2,7 @@ import {
   RoomService,
   type SecureRandomSource,
 } from '../application/room-service';
+import { SHERIFF_FIELD } from '../domain/dual/first-board';
 import type {
   DualBoardConfiguration,
   SingleBoardConfiguration,
@@ -35,7 +36,8 @@ export const TEST_BOARD: SingleBoardConfiguration = {
   ),
 };
 
-export const TEST_DUAL_BOARD: DualBoardConfiguration = {
+/** The defaults, which include the sheriff's election. */
+export const TEST_SHERIFF_BOARD: DualBoardConfiguration = {
   mode: 'dual',
   ruleSelections: Object.fromEntries(
     DRAFT_BOARD_SETUP.dual.ruleFields.map((field) => [
@@ -43,6 +45,15 @@ export const TEST_DUAL_BOARD: DualBoardConfiguration = {
       field.defaultValue,
     ]),
   ),
+};
+
+/** Without a sheriff, so that a night leads straight to its announcement. */
+export const TEST_DUAL_BOARD: DualBoardConfiguration = {
+  ...TEST_SHERIFF_BOARD,
+  ruleSelections: {
+    ...TEST_SHERIFF_BOARD.ruleSelections,
+    [SHERIFF_FIELD]: 'disabled',
+  },
 };
 
 export interface TestBackend {

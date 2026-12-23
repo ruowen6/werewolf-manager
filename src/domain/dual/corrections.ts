@@ -2,16 +2,20 @@ import type { DualBoardConfiguration } from '../rooms/board';
 import { RoomError } from '../rooms/errors';
 import {
   createCard,
+  getActiveCard,
   getCard,
   getStepActors,
   getStepPanel,
   GUN_ROLES,
+  hasSheriffRule,
+  HOST_SEAT,
   openWindow,
   wakeLowerCards,
   type CardStatus,
   type DualGame,
   type GameCard,
 } from './game';
+import { needsBadgeDecision } from './day';
 import { getDualCard } from './hands';
 import { getNightStepIds, type NightStepId } from './night-steps';
 
@@ -30,7 +34,7 @@ export function correctCard(
     allowsSkill?: boolean;
   },
 ): DualGame {
-  if (game.stage !== 'night' && game.stage !== 'day') {
+  if (!['night', 'election', 'day'].includes(game.stage)) {
     throw new RoomError('INVALID_PHASE');
   }
   const card = getCard(game, key);
@@ -92,12 +96,13 @@ export function correctCard(
       },
     ],
   };
-  if (game.stage !== 'night') {
-    // By day the shot comes first, then the day goes on where it was. At night
-    // it waits for the dawn.
-    return mayShoot
-      ? openWindow({ ...next, resumeDayStep: game.dayStep }, board, 'shots', [])
-      : next;
+  // The first night is not over before the election: a shot waits for the dawn.
+  if (game.stage === 'election') return next;
+  if (game.stage === 'day') {
+    // The shot comes first and then the badge, before the day goes on.
+    const resumed = { ...next, resumeDayStep: game.dayStep };
+    if (mayShoot) return openWindow(resumed, board, 'shots', []);
+    return needsBadgeDecision(next) ? { ...resumed, stage: 'badge' } : next;
   }
 
   const stepIds = getNightStepIds(game.round, board);
@@ -122,5 +127,31 @@ export function correctCard(
     actions,
     wolfProposal: actions['wolf-team'] ? next.wolfProposal : null,
     stepIndex: restartIndex,
+  };
+}
+
+/** The host's administrator right over the badge, once the election is over. */
+export function correctSheriff(
+  game: DualGame,
+  board: DualBoardConfiguration,
+  seat: number | null,
+): DualGame {
+  if (!['night', 'day'].includes(game.stage) || game.election) {
+    throw new RoomError('INVALID_PHASE');
+  }
+  const card = seat === null ? null : getActiveCard(game, seat);
+  if (
+    !hasSheriffRule(board) ||
+    seat === HOST_SEAT ||
+    (seat !== null && !card) ||
+    // The first night has not been settled, so nobody has been elected yet.
+    (game.stage === 'night' && game.round === 1)
+  ) {
+    throw new RoomError('INVALID_ACTION');
+  }
+  return {
+    ...game,
+    sheriffKey: card?.key ?? null,
+    log: [...game.log, { type: 'sheriff-corrected', round: game.round, seat }],
   };
 }

@@ -90,6 +90,19 @@ const hostCommandBody = z.strictObject({
       ]),
       passIfMissing: z.boolean(),
     }),
+    z.strictObject({
+      type: z.literal('continueElection'),
+      step: z.enum(['sign-up', 'speeches', 'vote', 'vote-result']),
+      passIfMissing: z.boolean(),
+    }),
+    z.strictObject({
+      type: z.literal('setCandidacy'),
+      seat: seatNumber,
+      candidacy: z.enum(['none', 'standing', 'withdrawn']),
+    }),
+    z.strictObject({ type: z.literal('setBadge'), targetSeat }),
+    z.strictObject({ type: z.literal('setSelfDestruct'), seat: seatNumber }),
+    z.strictObject({ type: z.literal('correctSheriff'), seat: targetSeat }),
     z.strictObject({ type: z.literal('setShot'), targetSeat }),
     z.strictObject({ type: z.literal('setPrince'), isUsed: z.boolean() }),
     z.strictObject({ type: z.literal('setIdiot'), isRevealed: z.boolean() }),
@@ -134,6 +147,13 @@ const playerCommandBody = z.strictObject({
     z.strictObject({ type: z.literal('submitPrince'), isUsed: z.boolean() }),
     z.strictObject({ type: z.literal('submitIdiot'), isRevealed: z.boolean() }),
     z.strictObject({ type: z.literal('castBallot'), targetSeat }),
+    z.strictObject({
+      type: z.literal('answerSignUp'),
+      isStanding: z.boolean(),
+    }),
+    z.strictObject({ type: z.literal('withdrawFromElection') }),
+    z.strictObject({ type: z.literal('submitBadge'), targetSeat }),
+    z.strictObject({ type: z.literal('selfDestruct') }),
   ]),
   idempotencyKey,
 });

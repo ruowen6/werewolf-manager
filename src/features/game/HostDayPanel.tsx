@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 
 import {
   HOST_SEAT,
@@ -10,7 +10,9 @@ import type {
   HostGameCard,
   HostGameView,
 } from '../../domain/rooms/gateway';
+import { ConfirmDialog } from '../rooms/ConfirmDialog';
 import {
+  BadgeForm,
   IDIOT_TEXT,
   PRINCE_TEXT,
   ShotForm,
@@ -23,48 +25,65 @@ import { formatCard, formatNews, formatSeats, formatVote } from './game-text';
 const SKILL_LINE = '如果有玩家要发动技能，请在手机上选择。';
 
 /** What has become public since the last thing that was read out. */
-function readNews(news: readonly PublicNews[]): string {
-  const text = news.map(formatNews).join('');
+function readNews(news: readonly PublicNews[], round: number): string {
+  const text = news.map((item) => formatNews(item, round)).join('');
   return news.some((item) => item.type === 'deaths')
     ? `${text}请死亡的玩家发表遗言。`
     : text;
 }
 
 export function getDayLine(game: HostGameView): string {
-  const { news } = game;
-  const night = news.find((item) => item.type === 'night');
+  const { news, round } = game;
+  const types = news.map((item) => item.type);
+  const nightIndex = types.lastIndexOf('night');
+  const night = news[nightIndex];
   const silenced = night?.type === 'night' ? night.silencedSeat : null;
-  const lastVote = news.map((item) => item.type).lastIndexOf('vote');
+  // The sheriff who died at night passes the badge on with that announcement.
+  const dawnEnd = nightIndex + (types[nightIndex + 1] === 'badge' ? 2 : 1);
 
   switch (game.dayStep) {
     case 'dawn': {
+      const isFirstNews = nightIndex === 0;
       // Only the first night's dead may speak; by day everybody may.
       const hasLastWords =
-        game.round === 1 &&
         night?.type === 'night' &&
+        night.round === 1 &&
         night.deadSeats.length > 0;
-      return `天亮了。${night ? formatNews(night) : ''}${hasLastWords ? '请死亡的玩家发表遗言。' : ''}${SKILL_LINE}`;
+      const text = readNews(
+        news.slice(Math.max(nightIndex, 0), dawnEnd),
+        round,
+      );
+      return [
+        isFirstNews ? '天亮了。' : '现在公布死讯。',
+        text,
+        hasLastWords ? '请死亡的玩家发表遗言。' : '',
+        // Shots come only after every night has been announced.
+        game.heldNightRounds.length > 0 ? '' : SKILL_LINE,
+      ].join('');
     }
     case 'speeches':
-      return `${readNews(news.filter((item) => item.type !== 'night'))}现在开始发言。${silenced === null ? '' : `${silenced} 号被禁言，只能用手势。`}`;
+      return `${readNews(news.slice(dawnEnd), round)}现在开始发言。${silenced === null ? '' : `${silenced} 号被禁言，只能用手势。`}`;
     case 'vote': {
       if (game.vote?.stage === 'pk') {
         return `${formatSeats(game.vote.pkSeats)}平票，进入 PK 台，请依次发言。其他玩家请在手机上重新投票。`;
       }
       const last = news.at(-1);
       if (last?.type === 'prince') {
-        return `${formatNews(last)}请 ${last.seat} 号额外发言一次，然后大家在手机上重新投票。`;
+        return `${formatNews(last, round)}请 ${last.seat} 号额外发言一次，然后大家在手机上重新投票。`;
       }
-      const evening = news.filter(
+      const rogueIndex = news.findIndex(
         (item) => item.type === 'deaths' && item.kind === 'rogue',
       );
-      return `发言结束。${readNews(evening)}开始放逐投票，请在手机上投票，也可以弃票。`;
+      return `发言结束。${rogueIndex < 0 ? '' : readNews(news.slice(rogueIndex), round)}开始放逐投票，请在手机上投票，也可以弃票。`;
     }
     case 'vote-result':
     case 'idiot':
       return `${game.vote?.record ? formatVote(game.vote.record) : ''}${SKILL_LINE}`;
     case 'evening':
-      return readNews(news.slice(lastVote + 1)) || '白天结束了。';
+      return (
+        readNews(news.slice(types.lastIndexOf('vote') + 1), round) ||
+        '白天结束了。'
+      );
   }
 }
 
@@ -77,7 +96,7 @@ const CONTINUE_LABELS: Record<DayStep, string> = {
   evening: '天黑，进入下一夜',
 };
 
-interface HostDayPanelProps {
+export interface HostDayPanelProps {
   game: HostGameView;
   names: ReadonlyMap<number, string>;
   demoSeats: readonly number[];
@@ -129,19 +148,25 @@ function Decision({
   );
 }
 
-function BallotTable({
-  game,
+interface Ballots {
+  voters: readonly number[];
+  candidates: readonly number[];
+  ballots: Readonly<Record<number, number | null>>;
+}
+
+export function BallotTable({
+  vote,
   names,
   isBusy,
   onCommand,
-}: Pick<HostDayPanelProps, 'game' | 'names' | 'isBusy' | 'onCommand'>) {
-  const { vote } = game;
-  if (!vote) return null;
-
+}: Pick<HostDayPanelProps, 'names' | 'isBusy' | 'onCommand'> & {
+  vote: Ballots;
+}) {
   return (
     <section className="game-panel" aria-labelledby="ballots-title">
       <h2 id="ballots-title">
-        逐票记录 {Object.keys(vote.ballots).length} / {vote.voters.length}
+        逐票记录 {vote.voters.filter((seat) => seat in vote.ballots).length} /{' '}
+        {vote.voters.length}
       </h2>
       <p>玩家自己投票。需要代投或更正时，在这里改。</p>
       <ul className="ballot-list">
@@ -187,6 +212,127 @@ function BallotTable({
   );
 }
 
+/** The host votes like everybody else, with seat 1. */
+export function OwnBallot({
+  vote,
+  voteKey,
+  label,
+  names,
+  isBusy,
+  onCommand,
+}: Pick<HostDayPanelProps, 'names' | 'isBusy' | 'onCommand'> & {
+  vote: Ballots;
+  voteKey: string;
+  label?: string;
+}) {
+  if (!vote.voters.includes(HOST_SEAT)) return null;
+  return (
+    <section className="game-panel" aria-label="你的投票">
+      <h3>你的投票</h3>
+      <VoteForm
+        key={`${voteKey}:${vote.ballots[HOST_SEAT]}`}
+        label={label}
+        candidates={vote.candidates}
+        names={names}
+        hasVoted={HOST_SEAT in vote.ballots}
+        ownTarget={vote.ballots[HOST_SEAT] ?? null}
+        isBusy={isBusy}
+        onSubmit={(targetSeat) =>
+          onCommand({ type: 'setBallot', seat: HOST_SEAT, targetSeat })
+        }
+      />
+    </section>
+  );
+}
+
+export function VoteActions({
+  missingCount,
+  isBusy,
+  onCount,
+}: {
+  missingCount: number;
+  isBusy: boolean;
+  onCount: () => void;
+}) {
+  return (
+    <>
+      <button className="primary-button" type="button" disabled>
+        还差 {missingCount} 人投票
+      </button>
+      <button
+        className="secondary-button"
+        type="button"
+        disabled={isBusy}
+        onClick={onCount}
+      >
+        没投的记为弃票，计票
+      </button>
+    </>
+  );
+}
+
+/** For whoever may blow up right now. Only the host sees this list. */
+export function SelfDestructPanel({
+  game,
+  names,
+  isBusy,
+  onCommand,
+}: Pick<HostDayPanelProps, 'game' | 'names' | 'isBusy' | 'onCommand'>) {
+  const [seat, setSeat] = useState<number | null>(null);
+  if (game.selfDestructSeats.length === 0) return null;
+
+  return (
+    <details className="game-panel">
+      <summary>可以自爆的牌（只有你看得到）</summary>
+      <p>玩家在自己的手机上自爆。你自己的牌或演示玩家，在这里代为操作。</p>
+      <div className="game-actions">
+        {game.selfDestructSeats.map((candidate) => (
+          <button
+            key={candidate}
+            className="secondary-button"
+            type="button"
+            disabled={isBusy}
+            onClick={() => setSeat(candidate)}
+          >
+            {candidate} 号 {names.get(candidate)} 自爆
+          </button>
+        ))}
+      </div>
+      {seat === null ? null : (
+        <ConfirmDialog
+          title={`${seat} 号自爆？`}
+          confirmLabel="确认自爆"
+          onCancel={() => setSeat(null)}
+          onConfirm={() => {
+            setSeat(null);
+            onCommand({ type: 'setSelfDestruct', seat });
+          }}
+        >
+          当前这张牌立刻死亡，所有人都会知道，然后马上入夜。
+        </ConfirmDialog>
+      )}
+    </details>
+  );
+}
+
+export function HostBadgePanel(props: HostDayPanelProps) {
+  const { game, names, isBusy, onCommand } = props;
+  if (!game.badge) return null;
+  const card = game.cards.find(({ key }) => key === game.badge?.key);
+
+  return (
+    <Decision {...props} card={card} title="死亡，要移交或撕毁警徽">
+      <BadgeForm
+        key={game.badge.key}
+        seats={game.badge.seats}
+        names={names}
+        isBusy={isBusy}
+        onSubmit={(targetSeat) => onCommand({ type: 'setBadge', targetSeat })}
+      />
+    </Decision>
+  );
+}
+
 export function HostShotPanel(props: HostDayPanelProps) {
   const { game, names, isBusy, onCommand } = props;
   if (!game.shooter) return null;
@@ -206,7 +352,7 @@ export function HostShotPanel(props: HostDayPanelProps) {
 }
 
 export function HostDayPanel(props: HostDayPanelProps) {
-  const { game, names, showsData, isBusy, onCommand } = props;
+  const { game, showsData, isBusy, onCommand } = props;
   const { dayStep, vote, prince, idiotKey } = game;
   const cards = useMemo(
     () => new Map(game.cards.map((card) => [card.key, card])),
@@ -250,21 +396,12 @@ export function HostDayPanel(props: HostDayPanelProps) {
         </ul>
       ) : null}
 
-      {dayStep === 'vote' && vote?.voters.includes(HOST_SEAT) ? (
-        <section className="game-panel" aria-label="你的投票">
-          <h3>你的投票</h3>
-          <VoteForm
-            key={`${game.round}:${vote.stage}:${vote.ballots[HOST_SEAT]}`}
-            candidates={vote.candidates}
-            names={names}
-            hasVoted={HOST_SEAT in vote.ballots}
-            ownTarget={vote.ballots[HOST_SEAT] ?? null}
-            isBusy={isBusy}
-            onSubmit={(targetSeat) =>
-              onCommand({ type: 'setBallot', seat: HOST_SEAT, targetSeat })
-            }
-          />
-        </section>
+      {dayStep === 'vote' && vote ? (
+        <OwnBallot
+          {...props}
+          vote={vote}
+          voteKey={`${game.round}:${vote.stage}`}
+        />
       ) : null}
 
       {waitsForPrince && showsData ? (
@@ -304,19 +441,11 @@ export function HostDayPanel(props: HostDayPanelProps) {
           </button>
         )}
         {missingVotes.length > 0 ? (
-          <>
-            <button className="primary-button" type="button" disabled>
-              还差 {missingVotes.length} 人投票
-            </button>
-            <button
-              className="secondary-button"
-              type="button"
-              disabled={isBusy}
-              onClick={() => goOn(true)}
-            >
-              没投的记为弃票，计票
-            </button>
-          </>
+          <VoteActions
+            missingCount={missingVotes.length}
+            isBusy={isBusy}
+            onCount={() => goOn(true)}
+          />
         ) : null}
         {waitsForPrince || dayStep === 'idiot' ? (
           <button
@@ -330,7 +459,10 @@ export function HostDayPanel(props: HostDayPanelProps) {
         ) : null}
       </div>
 
-      {dayStep === 'vote' && showsData ? <BallotTable {...props} /> : null}
+      {dayStep === 'vote' && vote && showsData ? (
+        <BallotTable {...props} vote={vote} />
+      ) : null}
+      {showsData ? <SelfDestructPanel {...props} /> : null}
     </>
   );
 }

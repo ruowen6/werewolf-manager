@@ -5,13 +5,21 @@ import {
   type DualHandState,
 } from '../dual/hands';
 import {
+  getBadgeOptions,
   getExiledIdiot,
   getPrinceCard,
   getPublicStage,
   getShotOptions,
   getVoteCandidates,
   getVoters,
+  needsBadgeDecision,
 } from '../dual/day';
+import {
+  getCandidates,
+  getElectionSeats,
+  getElectionVoters,
+  maySelfDestruct,
+} from '../dual/election';
 import {
   getActiveCard,
   getCard,
@@ -22,8 +30,10 @@ import {
   getStepActors,
   getStepPanel,
   getVictory,
+  hasSheriffRule,
   HOST_SEAT,
   inspect,
+  isElectionNext,
   isSeatOut,
   type DualGame,
   type GameCard,
@@ -44,6 +54,7 @@ import type {
   HostIdentities,
   HostRoomView,
   InspectionResult,
+  PlayerElectionView,
   PlayerGameView,
   PlayerRoomView,
   PlayerTurn,
@@ -319,17 +330,50 @@ export function toHostIdentities(
 }
 
 function toPlayerVote(game: DualGame, seat: number): PlayerVoteView | null {
-  const { vote } = game;
-  if (!vote || getPublicStage(game) !== 'vote') return null;
-  const voters = getVoters(game);
+  const stage = getPublicStage(game);
+  const purpose =
+    stage === 'vote' ? 'exile' : stage === 'election-vote' ? 'sheriff' : null;
+  const vote = purpose === 'sheriff' ? game.election : game.vote;
+  if (!vote || !purpose) return null;
+  const isExile = purpose === 'exile';
+  const voters = isExile ? getVoters(game) : getElectionVoters(game);
   return {
+    purpose,
     stage: vote.stage,
-    candidates: getVoteCandidates(game),
+    candidates: isExile ? getVoteCandidates(game) : getCandidates(game),
     votedCount: voters.filter((voter) => voter in vote.ballots).length,
     voterCount: voters.length,
     canVote: voters.includes(seat),
     hasVoted: seat in vote.ballots,
     ownTarget: vote.ballots[seat] ?? null,
+  };
+}
+
+function toPlayerElection(
+  game: DualGame,
+  seat: number,
+): PlayerElectionView | null {
+  const { election } = game;
+  if (!election || game.stage !== 'election') return null;
+  const seats = getElectionSeats(game);
+  const candidates = getCandidates(game);
+  const isSignUp = election.step === 'sign-up';
+  return {
+    step: election.step,
+    stage: election.stage,
+    candidates: isSignUp ? [] : candidates,
+    withdrawnSeats: isSignUp ? [] : election.withdrawnSeats,
+    answeredCount: seats.filter((other) => other in election.signUps).length,
+    answerCount: seats.length,
+    canSignUp:
+      isSignUp &&
+      seats.includes(seat) &&
+      !election.withdrawnSeats.includes(seat),
+    ownAnswer: election.signUps[seat] ?? null,
+    canWithdraw:
+      election.step === 'speeches' &&
+      election.stage === 'first' &&
+      candidates.includes(seat),
   };
 }
 
@@ -347,6 +391,9 @@ function getTurnState(
   }
   if (game.stage === 'shooting' && game.shooterKey) {
     return getCard(game, game.shooterKey).seat === seat ? 'open' : 'none';
+  }
+  if (game.stage === 'badge' && game.sheriffKey) {
+    return getCard(game, game.sheriffKey).seat === seat ? 'open' : 'none';
   }
   if (getExiledIdiot(game)?.seat === seat) return 'open';
   if (
@@ -390,8 +437,12 @@ function toPlayerGameView(
     })),
     news: game.news,
     vote: toPlayerVote(game, seat),
+    election: toPlayerElection(game, seat),
+    // Even if that card is dead by now: losing it here would announce it.
+    sheriffSeat: game.sheriffKey ? getCard(game, game.sheriffKey).seat : null,
     outcome: game.outcome,
     turn: getTurnState(game, board, seat),
+    canSelfDestruct: maySelfDestruct(game, seat),
   };
 }
 
@@ -429,6 +480,13 @@ export function toPlayerTurn(
       kind: 'shot',
       cardName: getDualCard(getCard(game, game.shooterKey).roleId).name,
       seats: getShotOptions(game),
+    };
+  }
+  if (game.stage === 'badge' && game.sheriffKey) {
+    return {
+      kind: 'badge',
+      cardName: getDualCard(getCard(game, game.sheriffKey).roleId).name,
+      seats: getBadgeOptions(game, board),
     };
   }
   const card = getActiveCard(game, seat);
@@ -524,6 +582,31 @@ export function toHostGameView(room: RoomState): HostGameView {
       ({ id, name }) => ({ id, name }),
     ),
     settlement: game.window,
+    heldNightRounds: game.heldNights.map((night) => night.round),
+    hasSheriffRule: hasSheriffRule(board),
+    isElectionNext: isElectionNext(game, board),
+    election: game.election
+      ? {
+          ...game.election,
+          seats: getElectionSeats(game),
+          candidates: getCandidates(game),
+          voters: getElectionVoters(game),
+        }
+      : null,
+    sheriff: game.sheriffKey
+      ? {
+          key: game.sheriffKey,
+          seat: getCard(game, game.sheriffKey).seat,
+          isDying: needsBadgeDecision(game),
+        }
+      : null,
+    badge:
+      game.stage === 'badge' && game.sheriffKey
+        ? { key: game.sheriffKey, seats: getBadgeOptions(game, board) }
+        : null,
+    selfDestructSeats: getSeats(game).filter((seat) =>
+      maySelfDestruct(game, seat),
+    ),
     shooter:
       game.stage === 'shooting' && game.shooterKey
         ? { key: game.shooterKey, seats: getShotOptions(game) }

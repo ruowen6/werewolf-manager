@@ -7,9 +7,12 @@ import {
   getCard,
   getSeatOptions,
   getSeats,
+  getSheriffSeat,
+  HOST_SEAT,
   mayShootAfter,
   openWindow,
   requireStage,
+  settleHeldNight,
   spend,
   startNight,
   wakeLowerCards,
@@ -17,6 +20,7 @@ import {
   type DayStep,
   type DelayedDeath,
   type DualGame,
+  type ElectionStep,
   type GameCard,
   type PublicNews,
   type SeatOption,
@@ -88,18 +92,19 @@ function openVote(game: DualGame, pkSeats: readonly number[] = []): DualGame {
 }
 
 /**
- * Makes the settled deaths real and public, wakes the lower cards and goes on
- * with whatever follows this kind of window.
+ * Makes the window's deaths real and wakes the lower cards. The card that is
+ * left out stays as it is.
  */
-export function closeSettlement(
+function applyDeaths(
   game: DualGame,
   board: DualBoardConfiguration,
+  exceptKey: string | null = null,
 ): DualGame {
-  requireStage(game, 'settling');
   const { window } = game;
-  if (window?.status !== 'ready') throw new RoomError('INVALID_PHASE');
-
-  const deadKeys = window.deaths.map((death) => death.key);
+  if (!window) return game;
+  const deadKeys = window.deaths
+    .map((death) => death.key)
+    .filter((key) => key !== exceptKey);
   const newShotKeys =
     window.kind === 'night'
       ? window.deaths
@@ -114,9 +119,12 @@ export function closeSettlement(
       : [...game.pendingShotKeys, ...newShotKeys].filter(
           (key, index, keys) => keys.indexOf(key) === index,
         );
-  const closed: DualGame = {
+  return {
     ...game,
     pendingShotKeys,
+    delayedDeaths: game.delayedDeaths.filter(
+      (death) => !deadKeys.includes(death.key),
+    ),
     cards: wakeLowerCards(
       game.cards.map((card) =>
         deadKeys.includes(card.key)
@@ -125,21 +133,146 @@ export function closeSettlement(
       ),
       pendingShotKeys,
     ),
+  };
+}
+
+/** The sheriff's card dies in this window, or the host has declared it dead. */
+export function needsBadgeDecision(game: DualGame): boolean {
+  const { sheriffKey, window } = game;
+  return (
+    sheriffKey !== null &&
+    (getCard(game, sheriffKey).status === 'dead' ||
+      window?.deaths.some((death) => death.key === sheriffKey) === true)
+  );
+}
+
+/**
+ * The table on which the badge is passed on. After a night the other deaths
+ * have already taken effect, though nobody may see that yet; by day nobody's
+ * lower card wakes up before the badge is settled.
+ */
+function getBadgeTable(
+  game: DualGame,
+  board: DualBoardConfiguration,
+): DualGame {
+  return game.window?.kind === 'night'
+    ? applyDeaths(game, board, game.sheriffKey)
+    : game;
+}
+
+/** Not the host, nor the lower card of the sheriff who is dying. */
+export function getBadgeOptions(
+  game: DualGame,
+  board: DualBoardConfiguration,
+): SeatOption[] {
+  if (!game.sheriffKey) return [];
+  const { seat: ownSeat } = getCard(game, game.sheriffKey);
+  const dying = game.window?.deaths.map((death) => death.key) ?? [];
+  const table = getBadgeTable(game, board);
+  return getSeatOptions(table)
+    .filter(({ seat }) => seat !== HOST_SEAT && seat !== ownSeat)
+    .map((option) => {
+      const card = getActiveCard(table, option.seat);
+      return card && dying.includes(card.key)
+        ? { ...option, blockedBy: 'out' }
+        : option;
+    });
+}
+
+/** Null tears the badge up: from then on the game has no sheriff. */
+export function decideBadge(
+  game: DualGame,
+  board: DualBoardConfiguration,
+  targetSeat: number | null,
+): DualGame {
+  requireStage(game, 'badge');
+  if (!game.sheriffKey) throw new RoomError('INVALID_PHASE');
+  const isOpen = getBadgeOptions(game, board).some(
+    (option) => option.seat === targetSeat && option.blockedBy === null,
+  );
+  if (targetSeat !== null && !isOpen) throw new RoomError('INVALID_ACTION');
+
+  const heir =
+    targetSeat === null
+      ? null
+      : getActiveCard(getBadgeTable(game, board), targetSeat);
+  const news: PublicNews = {
+    type: 'badge',
+    bySeat: getCard(game, game.sheriffKey).seat,
+    toSeat: targetSeat,
+  };
+  const decided: DualGame = {
+    ...game,
+    sheriffKey: heir?.key ?? null,
     log: [
       ...game.log,
-      { type: 'announced', round: game.round, kind: window.kind, deadKeys },
+      {
+        type: 'badge',
+        round: game.round,
+        key: game.sheriffKey,
+        toKey: heir?.key ?? null,
+      },
+    ],
+  };
+  if (game.window) return finishWindow(decided, board, [news]);
+  return toDay(
+    { ...decided, resumeDayStep: null },
+    game.resumeDayStep ?? game.dayStep,
+    [news],
+  );
+}
+
+/** Whoever holds the badge decides about it before any death becomes real. */
+export function closeSettlement(
+  game: DualGame,
+  board: DualBoardConfiguration,
+): DualGame {
+  requireStage(game, 'settling');
+  if (game.window?.status !== 'ready') throw new RoomError('INVALID_PHASE');
+  return needsBadgeDecision(game)
+    ? { ...game, stage: 'badge' }
+    : finishWindow(game, board);
+}
+
+/**
+ * Makes the settled deaths real and public, wakes the lower cards and goes on
+ * with whatever follows this kind of window.
+ */
+function finishWindow(
+  game: DualGame,
+  board: DualBoardConfiguration,
+  badgeNews: readonly PublicNews[] = [],
+): DualGame {
+  const { window } = game;
+  if (!window) throw new RoomError('INVALID_PHASE');
+  const [night, ...laterNights] = game.heldNights;
+  const deadKeys = window.deaths.map((death) => death.key);
+  const applied = applyDeaths(game, board);
+  const closed: DualGame = {
+    ...applied,
+    log: [
+      ...game.log,
+      {
+        type: 'announced',
+        round: window.kind === 'night' && night ? night.round : game.round,
+        kind: window.kind,
+        deadKeys,
+      },
     ],
   };
 
   if (window.kind === 'night') {
-    const silenced = game.actions.elder?.action;
+    if (!night) throw new RoomError('INVALID_PHASE');
     return {
-      ...toDay({ ...closed, news: [] }, 'dawn', [
+      ...toDay({ ...closed, heldNights: laterNights }, 'dawn', [
         {
           type: 'night',
+          round: night.round,
           deadSeats: toSeats(game, deadKeys),
-          silencedSeat: silenced?.kind === 'target' ? silenced.seat : null,
+          // It silences the next day only, which may be over by now.
+          silencedSeat: night.round === game.round ? night.silencedSeat : null,
         },
+        ...badgeNews,
       ]),
       lastExiledKey: null,
       dawnQueue:
@@ -147,6 +280,10 @@ export function closeSettlement(
           ? ['bomb', 'shots']
           : ['shots', 'bomb'],
     };
+  }
+
+  if (window.kind === 'blast') {
+    return startNight({ ...closed, news: [...closed.news, ...badgeNews] });
   }
 
   const news: PublicNews[] = [
@@ -160,6 +297,7 @@ export function closeSettlement(
           },
         ]
       : []),
+    ...badgeNews,
   ];
   const published: DualGame = { ...closed, news: [...closed.news, ...news] };
 
@@ -371,6 +509,7 @@ function countVotes(game: DualGame, passIfMissing: boolean): DualGame {
     ballots,
     candidates,
     cursedSeat: game.cursedSeat,
+    sheriffSeat: getSheriffSeat(game),
   });
   const isPrinceOffered =
     vote.stage === 'first' &&
@@ -430,7 +569,7 @@ function applyVote(
       : endWithoutExile(game);
   }
 
-  const seat = record.outcome === 'exile' ? record.leadingSeats[0] : undefined;
+  const seat = record.outcome === 'single' ? record.leadingSeats[0] : undefined;
   const card = seat === undefined ? null : getActiveCard(game, seat);
   if (!card) return endWithoutExile(game);
   if (card.roleId !== 'idiot') return exile(game, board, card.key);
@@ -494,7 +633,10 @@ export function continueDay(
   requireDayStep(game, step);
   switch (step) {
     case 'dawn':
-      return runDawnQueue(game, board);
+      // An election may have held back more than one night.
+      return game.heldNights.length > 0
+        ? settleHeldNight(game, board)
+        : runDawnQueue(game, board);
     case 'speeches':
       return endSpeeches(game, board);
     case 'vote':
@@ -510,17 +652,28 @@ export function continueDay(
 }
 
 export type PublicStage =
-  'night' | 'settling' | 'over' | Exclude<DayStep, 'idiot'>;
+  | 'night'
+  | 'settling'
+  | 'blast'
+  | 'over'
+  | Exclude<DayStep, 'idiot'>
+  | `election-${ElectionStep}`;
 
 /**
- * What everybody sees. Waiting for a death skill or for an exiled idiot looks
- * like the step before it: the wait alone would give the card away.
+ * What everybody sees. Waiting for a death skill, for the badge or for an
+ * exiled idiot looks like the step before it: the wait alone would give the
+ * card away.
  */
 export function getPublicStage(game: DualGame): PublicStage {
   const toPublic = (step: DayStep) => (step === 'idiot' ? 'vote-result' : step);
   if (game.stage === 'night' || game.stage === 'over') return game.stage;
   if (game.stage === 'day') return toPublic(game.dayStep);
-  switch (game.window?.kind) {
+  if (game.stage === 'election' && game.election) {
+    return `election-${game.election.step}`;
+  }
+  // Without a window the badge waits for a card that the host declared dead.
+  if (!game.window) return toPublic(game.resumeDayStep ?? game.dayStep);
+  switch (game.window.kind) {
     case 'shots':
     case 'bomb':
       return toPublic(game.resumeDayStep ?? 'dawn');
@@ -528,7 +681,9 @@ export function getPublicStage(game: DualGame): PublicStage {
       return 'speeches';
     case 'exile':
       return 'vote-result';
-    default:
+    case 'blast':
+      return 'blast';
+    case 'night':
       return 'settling';
   }
 }

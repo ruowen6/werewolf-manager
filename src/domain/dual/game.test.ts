@@ -395,7 +395,7 @@ describe('统一结算', () => {
       }),
     );
     expect(dawn.news).toEqual([
-      { type: 'night', deadSeats: [2, 7], silencedSeat: 6 },
+      { type: 'night', round: 1, deadSeats: [2, 7], silencedSeat: 6 },
     ]);
   });
 

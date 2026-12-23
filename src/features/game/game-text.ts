@@ -40,6 +40,7 @@ const CAUSE_LABELS: Record<DeathCause, string> = {
   shot: '枪击',
   bomb: '炸弹',
   exile: '放逐',
+  blast: '自爆',
 };
 
 export function formatSeats(seats: readonly number[]): string {
@@ -56,36 +57,59 @@ export function formatCard(card: HostGameCard): string {
     : `${card.seat} 号${SLOT_LABELS[card.slot]}${card.name}`;
 }
 
-export function formatVote(record: VoteRecord): string {
-  const totals = record.totals.map(({ seat, votes, voterSeats, crowBonus }) => {
-    const details = [
-      voterSeats.length > 0 ? formatSeats(voterSeats) : null,
-      crowBonus > 0 ? `乌鸦加 ${crowBonus} 票` : null,
-    ].filter(Boolean);
-    return `${seat} 号 ${votes} 票（${details.join('，')}）`;
-  });
+function formatTotals(record: VoteRecord): string {
+  const totals = record.totals.map(
+    ({ seat, votes, voterSeats, sheriffSeat, crowBonus }) => {
+      const details = [
+        voterSeats.length > 0 ? formatSeats(voterSeats) : null,
+        sheriffSeat === null ? null : `警长 ${sheriffSeat} 号算 1.5 票`,
+        crowBonus > 0 ? `乌鸦加 ${crowBonus} 票` : null,
+      ].filter(Boolean);
+      return `${seat} 号 ${votes} 票（${details.join('，')}）`;
+    },
+  );
   const abstained =
     record.abstainedSeats.length > 0
       ? `弃票：${formatSeats(record.abstainedSeats)}。`
       : '';
+  return `${totals.length > 0 ? `${totals.join('；')}。` : ''}${abstained}`;
+}
+
+export function formatVote(record: VoteRecord): string {
   const result =
-    record.outcome === 'exile'
+    record.outcome === 'single'
       ? `${formatSeats(record.leadingSeats)}票数最多。`
       : record.outcome === 'no-votes'
         ? '没有人得票。'
         : `${formatSeats(record.leadingSeats)}平票${record.stage === 'pk' ? '，没有人被放逐' : ''}。`;
-  return `${totals.length > 0 ? `${totals.join('；')}。` : ''}${abstained}${result}`;
+  return `${formatTotals(record)}${result}`;
+}
+
+export function formatElectionVote(record: VoteRecord): string {
+  const leaders = formatSeats(record.leadingSeats);
+  const result = {
+    single: `${leaders}当选警长。`,
+    'no-votes': '没有人投票，本局没有警长。',
+    tie:
+      record.stage === 'pk'
+        ? `${leaders}再次平票，警徽流失，本局没有警长。`
+        : `${leaders}平票，进入 PK 台。`,
+  }[record.outcome];
+  return `${formatTotals(record)}${result}`;
 }
 
 /** For everybody. Deaths carry no card, and at night no cause either. */
-export function formatNews(news: PublicNews): string {
+export function formatNews(news: PublicNews, currentRound: number): string {
   switch (news.type) {
-    case 'night':
+    case 'night': {
+      // An election may have held back the news of an earlier night.
+      const night = news.round < currentRound ? `第 ${news.round} 夜` : '昨夜';
       return `${
         news.deadSeats.length > 0
-          ? `昨夜死亡的是 ${formatSeats(news.deadSeats)}玩家。`
-          : '昨夜是平安夜。'
+          ? `${night}死亡的是 ${formatSeats(news.deadSeats)}玩家。`
+          : `${night}是平安夜。`
       }${news.silencedSeat === null ? '' : `${news.silencedSeat} 号玩家今天被禁言。`}`;
+    }
     case 'shot':
       return `${news.bySeat} 号开枪，目标是 ${news.targetSeat} 号。`;
     case 'deaths': {
@@ -105,6 +129,18 @@ export function formatNews(news: PublicNews): string {
       return `${news.seat} 号是翻牌的白痴，免疫这次放逐，并且不能再投票。`;
     case 'no-exile':
       return '今天没有人被放逐。';
+    case 'election-vote':
+      return `${news.record.stage === 'pk' ? '警长 PK 投票' : '警长投票'}：${formatElectionVote(news.record)}`;
+    case 'sheriff':
+      return news.seat === null
+        ? '本局没有警长。'
+        : `${news.seat} 号当选警长。`;
+    case 'badge':
+      return news.toSeat === null
+        ? `${news.bySeat} 号撕毁了警徽，本局不再有警长。`
+        : `${news.bySeat} 号把警徽移交给 ${news.toSeat} 号。`;
+    case 'blast':
+      return `${news.seat} 号自爆，立刻入夜。`;
   }
 }
 
@@ -259,6 +295,7 @@ export function formatLogEntry(
         bomb: '炸弹爆炸',
         rogue: '发言结束',
         exile: '放逐结束',
+        blast: '自爆入夜',
       }[entry.kind];
       return `${lead}，${entry.deadKeys.length > 0 ? `死亡：${labels(entry.deadKeys)}` : '没有牌死亡'}`;
     }
@@ -276,6 +313,24 @@ export function formatLogEntry(
       return `${label(entry.key)}${entry.isRevealed ? '翻牌，免疫放逐' : '没有翻牌'}`;
     case 'no-exile':
       return '没有人被放逐';
+    case 'candidates':
+      return entry.seats.length > 0
+        ? `竞选警长的是 ${formatSeats(entry.seats)}`
+        : '没有人竞选警长';
+    case 'withdrawn':
+      return `${entry.seat} 号退水`;
+    case 'election-vote':
+      return `${entry.record.stage === 'pk' ? '警长 PK 投票' : '警长投票'}：${formatElectionVote(entry.record)}`;
+    case 'sheriff':
+      return entry.seat === null ? '本局没有警长' : `${entry.seat} 号当选警长`;
+    case 'badge':
+      return entry.toKey
+        ? `${label(entry.key)}把警徽移交给${label(entry.toKey)}`
+        : `${label(entry.key)}撕毁警徽`;
+    case 'sheriff-corrected':
+      return entry.seat === null
+        ? '上帝更正：本局没有警长'
+        : `上帝更正：${entry.seat} 号是警长`;
     case 'corrected': {
       const describe = (state: { roleId: string; status: CardStatus }) =>
         `${roleNames.get(state.roleId) ?? state.roleId}（${STATUS_LABELS[state.status]}）`;

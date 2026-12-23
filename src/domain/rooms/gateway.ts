@@ -1,4 +1,5 @@
 import type { PublicStage } from '../dual/day';
+import type { Candidacy } from '../dual/election';
 import type {
   CardSlot,
   CardStatus,
@@ -6,6 +7,8 @@ import type {
   DayVote,
   DelayedDeath,
   DualGame,
+  Election,
+  ElectionStep,
   GameLogEntry,
   NightAction,
   PublicNews,
@@ -71,6 +74,7 @@ export interface PlayerSeat {
 }
 
 export interface PlayerVoteView {
+  purpose: 'exile' | 'sheriff';
   stage: 'first' | 'pk';
   candidates: readonly number[];
   /** How many have voted, not who or for whom. */
@@ -81,7 +85,24 @@ export interface PlayerVoteView {
   ownTarget: number | null;
 }
 
-/** The same for every player, except for their own `turn` and ballot. */
+/** Standing for sheriff is public once the sign-up has closed. */
+export interface PlayerElectionView {
+  step: ElectionStep;
+  stage: 'first' | 'pk';
+  /** Empty during the sign-up: until then only the number of answers shows. */
+  candidates: readonly number[];
+  withdrawnSeats: readonly number[];
+  answeredCount: number;
+  answerCount: number;
+  canSignUp: boolean;
+  ownAnswer: boolean | null;
+  canWithdraw: boolean;
+}
+
+/**
+ * The same for every player, except for their own `turn`, answer and ballot,
+ * and for whether they may blow up.
+ */
 export interface PlayerGameView {
   round: number;
   stage: PublicStage;
@@ -90,8 +111,11 @@ export interface PlayerGameView {
   /** Since the last dawn. */
   news: readonly PublicNews[];
   vote: PlayerVoteView | null;
+  election: PlayerElectionView | null;
+  sheriffSeat: number | null;
   outcome: Outcome | null;
   turn: 'none' | 'open' | 'done';
+  canSelfDestruct: boolean;
 }
 
 export interface PlayerRoomView {
@@ -183,6 +207,7 @@ export type InspectionResult = { seat: number } & (
 export type PlayerTurn =
   | NightTurn
   | { kind: 'shot'; cardName: string; seats: readonly SeatOption[] }
+  | { kind: 'badge'; cardName: string; seats: readonly SeatOption[] }
   | { kind: 'prince'; cardName: string; isDeclined: boolean }
   | { kind: 'idiot'; cardName: string };
 
@@ -237,6 +262,25 @@ export interface HostGameView {
   goldBabySeats: readonly number[];
   roleChoices: readonly { id: string; name: string }[];
   settlement: SettlementWindow | null;
+  /** Nights that are recorded but not announced, the oldest first. */
+  heldNightRounds: readonly number[];
+  /** Whether this game has a sheriff at all. */
+  hasSheriffRule: boolean;
+  /** Whether the election follows when this night ends. */
+  isElectionNext: boolean;
+  election:
+    | (Election & {
+        seats: readonly number[];
+        candidates: readonly number[];
+        voters: readonly number[];
+      })
+    | null;
+  /** `isDying`: the badge has to be settled before the deaths are. */
+  sheriff: { key: string; seat: number; isDying: boolean } | null;
+  /** The sheriff has to pass the badge on or tear it up. */
+  badge: { key: string; seats: readonly SeatOption[] } | null;
+  /** Whose card may blow up right now. */
+  selfDestructSeats: readonly number[];
   shooter: { key: string; seats: readonly SeatOption[] } | null;
   vote:
     | (DayVote & {
@@ -286,11 +330,16 @@ export type HostCommand =
   | { type: 'continueAfterCandidate' }
   | { type: 'closeSettlement' }
   | { type: 'continueDay'; step: DayStep; passIfMissing: boolean }
+  | { type: 'continueElection'; step: ElectionStep; passIfMissing: boolean }
   /** The following decide for somebody, or with the host's own card. */
   | { type: 'setShot'; targetSeat: number | null }
   | { type: 'setPrince'; isUsed: boolean }
   | { type: 'setIdiot'; isRevealed: boolean }
   | { type: 'setBallot'; seat: number; targetSeat: number | null }
+  | { type: 'setCandidacy'; seat: number; candidacy: Candidacy }
+  | { type: 'setBadge'; targetSeat: number | null }
+  | { type: 'setSelfDestruct'; seat: number }
+  | { type: 'correctSheriff'; seat: number | null }
   | {
       type: 'correctCard';
       cardKey: string;
@@ -311,7 +360,11 @@ export type PlayerCommand =
   | { type: 'submitShot'; targetSeat: number | null }
   | { type: 'submitPrince'; isUsed: boolean }
   | { type: 'submitIdiot'; isRevealed: boolean }
-  | { type: 'castBallot'; targetSeat: number | null };
+  | { type: 'castBallot'; targetSeat: number | null }
+  | { type: 'answerSignUp'; isStanding: boolean }
+  | { type: 'withdrawFromElection' }
+  | { type: 'submitBadge'; targetSeat: number | null }
+  | { type: 'selfDestruct' };
 
 export interface IdempotentOptions {
   /** Defaults to a fresh key per call; retries of one call reuse its key. */

@@ -26,6 +26,7 @@ import {
   formatCauses,
   formatInspection,
   formatLogEntry,
+  formatNews,
   formatPanel,
   formatSeats,
   formatStepState,
@@ -33,7 +34,17 @@ import {
   SLOT_LABELS,
   STATUS_LABELS,
 } from './game-text';
-import { getDayLine, HostDayPanel, HostShotPanel } from './HostDayPanel';
+import {
+  getDayLine,
+  HostBadgePanel,
+  HostDayPanel,
+  HostShotPanel,
+} from './HostDayPanel';
+import {
+  ELECTION_STEP_LABELS,
+  getElectionLine,
+  HostElectionPanel,
+} from './HostElectionPanel';
 import { NightActionForm } from './NightActionForm';
 
 const STEP_TONES: Partial<Record<NightStepId, string>> = {
@@ -217,6 +228,9 @@ function CardBoard({
             {game.goldBabySeats.includes(seat) ? (
               <span className="gold-baby-badge">金宝宝</span>
             ) : null}
+            {game.sheriff?.seat === seat ? (
+              <span className="gold-baby-badge">警长</span>
+            ) : null}
           </p>
           <div className="card-board__cards">
             {game.cards
@@ -340,7 +354,15 @@ export function HostGamePage({
     (candidate, index) =>
       candidate.id === editedStepId && index <= game.stepIndex,
   );
-  const canCorrect = game.stage === 'night' || game.stage === 'day';
+  const canCorrect = ['night', 'election', 'day'].includes(game.stage);
+  const canCorrectSheriff =
+    game.hasSheriffRule &&
+    !game.election &&
+    (game.stage === 'day' || (game.stage === 'night' && game.round > 1));
+  const blast =
+    game.stage === 'settling'
+      ? game.news.find((item) => item.type === 'blast')
+      : undefined;
   const cardOf = (key: string) => game.cards.find((card) => card.key === key);
   const roleNames = new Map(game.roleChoices.map(({ id, name }) => [id, name]));
   const dayProps = {
@@ -377,7 +399,11 @@ export function HostGamePage({
               disabled={isBusy}
               onClick={() => void run({ type: 'settleNight' })}
             >
-              结束夜晚，开始结算
+              {!game?.isElectionNext
+                ? '结束夜晚，开始结算'
+                : game.election
+                  ? '天亮，继续警长竞选'
+                  : '天亮，开始警长竞选'}
             </button>
           </div>
         </>
@@ -475,12 +501,16 @@ export function HostGamePage({
     const { settlement } = current;
     if (!settlement) return null;
     const isNight = settlement.kind === 'night';
+    const isBlast = settlement.kind === 'blast';
+    const nightRound = current.heldNightRounds[0] ?? current.round;
+    const isEarlierNight = isNight && nightRound < current.round;
     const title = {
-      night: '夜间结算完成',
+      night: isEarlierNight ? `第 ${nightRound} 夜结算完成` : '夜间结算完成',
       shots: '开枪结算完成',
       bomb: '炸弹结算完成',
       rogue: '发言结束后的结算',
       exile: '放逐结算完成',
+      blast: '自爆结算完成',
     }[settlement.kind];
     const deadSeats = [
       ...new Set(
@@ -555,13 +585,18 @@ export function HostGamePage({
         ) : (
           <>
             <p>
-              玩家现在还看不到结果。公布时只会显示座位号：
-              {deadSeats.length > 0
-                ? formatSeats(deadSeats)
-                : isNight
-                  ? '平安夜'
-                  : '没有人死亡'}
-              。
+              {isBlast
+                ? `所有人都已经看到 ${formatSeats(deadSeats)}自爆。`
+                : `玩家现在还看不到结果。公布时只会显示座位号：${
+                    deadSeats.length > 0
+                      ? formatSeats(deadSeats)
+                      : isNight
+                        ? '平安夜'
+                        : '没有人死亡'
+                  }。`}
+              {current.sheriff?.isDying
+                ? '死亡的牌里有警长，要先处理警徽。'
+                : ''}
             </p>
             <div className="game-actions">
               <button
@@ -570,7 +605,15 @@ export function HostGamePage({
                 disabled={isBusy}
                 onClick={() => void run({ type: 'closeSettlement' })}
               >
-                {isNight ? '天亮，公布结果' : '公布结果，继续'}
+                {current.sheriff?.isDying
+                  ? '先处理警徽'
+                  : isBlast
+                    ? '天黑，进入下一夜'
+                    : isEarlierNight
+                      ? `公布第 ${nightRound} 夜的结果`
+                      : isNight
+                        ? '天亮，公布结果'
+                        : '公布结果，继续'}
               </button>
             </div>
           </>
@@ -593,8 +636,10 @@ export function HostGamePage({
                 {
                   night: '夜',
                   day: '天',
+                  election: '天 · 警长竞选',
                   settling: '轮 · 结算',
                   shooting: '轮 · 开枪',
+                  badge: '轮 · 警徽',
                   over: '轮 · 已结束',
                 }[game.stage]
               }
@@ -632,7 +677,35 @@ export function HostGamePage({
       )}
 
       {game.stage === 'night' ? renderNight() : null}
+      {game.stage === 'election' && game.election ? (
+        <>
+          <HostPrompt
+            ref={promptRef}
+            actorLabel={ELECTION_STEP_LABELS[game.election.step]}
+            prompt={getElectionLine(game.election)}
+            repeatKey={repeatKey}
+          />
+          <HostElectionPanel {...dayProps} />
+        </>
+      ) : null}
+      {game.settlement?.kind === 'blast' && blast ? (
+        <HostPrompt
+          ref={promptRef}
+          actorLabel="自爆"
+          prompt={formatNews(blast, game.round)}
+          repeatKey={repeatKey}
+        />
+      ) : null}
       {game.stage === 'settling' ? renderSettlement(game) : null}
+      {game.stage === 'badge' ? (
+        <>
+          <div className="absence-note" role="note">
+            <strong>警长要处理警徽，这时不用念</strong>
+            <p>其他玩家看到的还是上一个画面。决定之后会和死讯一起公布。</p>
+          </div>
+          <HostBadgePanel {...dayProps} />
+        </>
+      ) : null}
       {game.stage === 'shooting' ? (
         <>
           <div className="absence-note" role="note">
@@ -747,7 +820,7 @@ export function HostGamePage({
             <p className="section-description">
               {canCorrect
                 ? '点一张牌可以更正身份，或判定死亡、复活。'
-                : '结算和开枪期间不能更正，需要时先撤销上次操作。'}
+                : '现在不能更正，需要时先撤销上次操作。'}
             </p>
             {game.victory.good || game.victory.wolf ? (
               <p className="connection-banner" role="status">
@@ -759,6 +832,34 @@ export function HostGamePage({
                     : '狼人'}
                 已满足胜利条件。
               </p>
+            ) : null}
+            {game.hasSheriffRule && !game.election ? (
+              <div className="sheriff-field">
+                <label htmlFor="sheriff-seat">警长</label>
+                <select
+                  id="sheriff-seat"
+                  disabled={isBusy || !canCorrectSheriff}
+                  value={game.sheriff?.seat ?? ''}
+                  onChange={(event) =>
+                    void run({
+                      type: 'correctSheriff',
+                      seat:
+                        event.target.value === ''
+                          ? null
+                          : Number(event.target.value),
+                    })
+                  }
+                >
+                  <option value="">没有警长</option>
+                  {[...names]
+                    .filter(([seat]) => seat !== HOST_SEAT)
+                    .map(([seat, name]) => (
+                      <option key={seat} value={seat}>
+                        {seat} 号 {name}
+                      </option>
+                    ))}
+                </select>
+              </div>
             ) : null}
             <CardBoard
               game={game}

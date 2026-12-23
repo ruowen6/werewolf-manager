@@ -11,6 +11,8 @@ export interface RoleCatalogEntry {
   summary: string;
   description: string;
   defaultCount: number;
+  /** May blow up while others speak, which ends the day at once. */
+  canSelfDestruct?: boolean;
 }
 
 export interface RuleChoiceOption {

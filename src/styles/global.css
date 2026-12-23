@@ -5583,3 +5583,26 @@ button[aria-expanded='true'] > .collapsible-chevron {
   padding-top: 0.6rem;
   border-top: 1px solid #363b66;
 }
+
+.sheriff-field {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  font-weight: 800;
+}
+
+.sheriff-field select {
+  min-height: 2.75rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.75rem;
+  color: var(--text);
+  background: var(--surface-soft);
+  font-size: 1rem;
+}
+
+.private-actions {
+  margin-bottom: 1rem;
+}

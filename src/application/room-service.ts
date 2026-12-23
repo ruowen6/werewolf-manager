@@ -3,17 +3,26 @@ import {
   type BoardConfiguration,
   type HostConfigurationSetup,
 } from '../domain/rooms/board';
-import { correctCard } from '../domain/dual/corrections';
+import { correctCard, correctSheriff } from '../domain/dual/corrections';
 import {
   castBallot,
   closeSettlement,
   continueDay,
+  decideBadge,
   decideIdiot,
   decidePrince,
   decideShot,
   getExiledIdiot,
   getPrinceCard,
 } from '../domain/dual/day';
+import {
+  answerSignUp,
+  castElectionBallot,
+  continueElection,
+  selfDestruct,
+  setCandidacy,
+  withdraw,
+} from '../domain/dual/election';
 import {
   advanceNight,
   confirmWolfProposal,
@@ -90,6 +99,17 @@ export interface RoomServiceDependencies {
   setup: HostConfigurationSetup;
   /** An empty list turns the demo player command off. */
   demoNicknames?: readonly string[];
+}
+
+/** Both votes use the same command; which one is open depends on the stage. */
+function castVote(
+  game: DualGame,
+  seat: number,
+  targetSeat: number | null,
+): DualGame {
+  return game.stage === 'election'
+    ? castElectionBallot(game, seat, targetSeat)
+    : castBallot(game, seat, targetSeat);
 }
 
 interface Session {
@@ -314,11 +334,39 @@ export class RoomService {
         );
       case 'castBallot':
         return changeGameAsPlayer(state, (game) =>
-          castBallot(
+          castVote(
             game,
             getPlayer(state, playerId).seatNumber,
             command.targetSeat,
           ),
+        );
+      case 'answerSignUp':
+        return changeGameAsPlayer(state, (game) =>
+          answerSignUp(
+            game,
+            getPlayer(state, playerId).seatNumber,
+            command.isStanding,
+          ),
+        );
+      case 'withdrawFromElection':
+        return changeGameAsPlayer(state, (game) =>
+          withdraw(game, getPlayer(state, playerId).seatNumber),
+        );
+      case 'submitBadge':
+        return changeGameAsPlayer(state, (game, board) => {
+          this.#requireSeat(
+            state,
+            playerId,
+            game.stage === 'badge' && game.sheriffKey
+              ? getCard(game, game.sheriffKey).seat
+              : null,
+          );
+          return decideBadge(game, board, command.targetSeat);
+        });
+      case 'selfDestruct':
+        // It ends the day at once, so the host has to be able to undo it.
+        return changeGameAsHost(state, (game, board) =>
+          selfDestruct(game, board, getPlayer(state, playerId).seatNumber),
         );
       case 'submitShot':
         return changeGameAsPlayer(state, (game, board) => {
@@ -423,7 +471,27 @@ export class RoomService {
         );
       case 'setBallot':
         return changeGameAsHost(state, (game) =>
-          castBallot(game, command.seat, command.targetSeat),
+          castVote(game, command.seat, command.targetSeat),
+        );
+      case 'continueElection':
+        return changeGameAsHost(state, (game, board) =>
+          continueElection(game, board, command.step, command.passIfMissing),
+        );
+      case 'setCandidacy':
+        return changeGameAsHost(state, (game) =>
+          setCandidacy(game, command.seat, command.candidacy),
+        );
+      case 'setBadge':
+        return changeGameAsHost(state, (game, board) =>
+          decideBadge(game, board, command.targetSeat),
+        );
+      case 'setSelfDestruct':
+        return changeGameAsHost(state, (game, board) =>
+          selfDestruct(game, board, command.seat),
+        );
+      case 'correctSheriff':
+        return changeGameAsHost(state, (game, board) =>
+          correctSheriff(game, board, command.seat),
         );
       case 'correctCard':
         return changeGameAsHost(state, (game, board) =>

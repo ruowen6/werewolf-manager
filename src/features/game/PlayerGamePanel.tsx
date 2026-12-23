@@ -9,6 +9,7 @@ import type {
   PlayerGameView,
   PlayerTurn,
 } from '../../domain/rooms/gateway';
+import { ConfirmDialog } from '../rooms/ConfirmDialog';
 import { getErrorMessage } from '../rooms/room-error-messages';
 import { usePrivateReveal } from '../rooms/usePrivateReveal';
 import {
@@ -19,6 +20,7 @@ import {
   OUTCOME_LABELS,
 } from './game-text';
 import {
+  BadgeForm,
   IDIOT_TEXT,
   PRINCE_TEXT,
   ShotForm,
@@ -146,6 +148,23 @@ function TurnContent({
             isBusy={isBusy}
             onSubmit={(targetSeat) =>
               onCommand({ type: 'submitShot', targetSeat })
+            }
+          />
+        </>
+      );
+    case 'badge':
+      return (
+        <>
+          <p className="night-form__info">
+            你是警长，你的{turn.cardName}
+            已经死亡。请把警徽移交给一名玩家，或者撕毁。撕毁后本局不再有警长。
+          </p>
+          <BadgeForm
+            seats={turn.seats}
+            names={names}
+            isBusy={isBusy}
+            onSubmit={(targetSeat) =>
+              onCommand({ type: 'submitBadge', targetSeat })
             }
           />
         </>
@@ -278,20 +297,16 @@ function TurnCard({ game, revision, onCommand }: PlayerGamePanelProps) {
   );
 }
 
-function VoteCard({ game, onCommand }: PlayerGamePanelProps) {
+/** For choices that everybody may see being made. */
+function useCommand(onCommand: PlayerGamePanelProps['onCommand']) {
   const [error, setError] = useState('');
   const [isBusy, setIsBusy] = useState(false);
-  const { vote } = game;
-  if (!vote) return null;
-  const names = new Map(
-    game.seats.map(({ seatNumber, nickname }) => [seatNumber, nickname]),
-  );
 
-  async function submit(targetSeat: number | null) {
+  async function submit(command: PlayerCommand) {
     setError('');
     setIsBusy(true);
     try {
-      await onCommand({ type: 'castBallot', targetSeat });
+      await onCommand(command);
     } catch (reason) {
       setError(getErrorMessage(reason));
     } finally {
@@ -299,36 +314,215 @@ function VoteCard({ game, onCommand }: PlayerGamePanelProps) {
     }
   }
 
+  const message = error ? (
+    <p className="form-error" role="alert">
+      {error}
+    </p>
+  ) : null;
+  return { isBusy, message, submit };
+}
+
+function VoteCard({ game, onCommand }: PlayerGamePanelProps) {
+  const { isBusy, message, submit } = useCommand(onCommand);
+  const { vote } = game;
+  if (!vote) return null;
+  const names = new Map(
+    game.seats.map(({ seatNumber, nickname }) => [seatNumber, nickname]),
+  );
+  const isExile = vote.purpose === 'exile';
+  const title =
+    vote.stage === 'pk'
+      ? isExile
+        ? 'PK 投票'
+        : '警长 PK 投票'
+      : isExile
+        ? '放逐投票'
+        : '警长投票';
+
   return (
     <section
       className="game-panel game-tone vote-card"
       aria-labelledby="vote-title"
     >
       <h2 id="vote-title">
-        {vote.stage === 'pk' ? 'PK 投票' : '放逐投票'} · 已投 {vote.votedCount}/
-        {vote.voterCount}
+        {title} · 已投 {vote.votedCount}/{vote.voterCount}
       </h2>
+      {isExile && game.sheriffSeat !== null ? (
+        <p>警长 {game.sheriffSeat} 号的票算 1.5 票。</p>
+      ) : null}
       {vote.canVote ? (
         <VoteForm
           key={`${vote.stage}:${vote.ownTarget}`}
+          label={isExile ? undefined : '选择你支持的警长'}
           candidates={vote.candidates}
           names={names}
           hasVoted={vote.hasVoted}
           ownTarget={vote.ownTarget}
           isBusy={isBusy}
-          onSubmit={(targetSeat) => void submit(targetSeat)}
+          onSubmit={(targetSeat) =>
+            void submit({ type: 'castBallot', targetSeat })
+          }
         />
       ) : (
         <p>你不能参加这次投票。</p>
       )}
-      {error ? (
-        <p className="form-error" role="alert">
-          {error}
-        </p>
+      {message}
+    </section>
+  );
+}
+
+function ElectionCard({ game, onCommand }: PlayerGamePanelProps) {
+  const { isBusy, message, submit } = useCommand(onCommand);
+  const [isWithdrawing, setIsWithdrawing] = useState(false);
+  const { election } = game;
+  if (!election) return null;
+
+  return (
+    <section
+      className="game-panel game-tone vote-card"
+      aria-labelledby="election-title"
+    >
+      {election.step === 'sign-up' ? (
+        <>
+          <h2 id="election-title">
+            竞选警长 · 已选 {election.answeredCount}/{election.answerCount}
+          </h2>
+          {election.canSignUp ? (
+            <>
+              <p>
+                {election.ownAnswer === null
+                  ? '上警后要发言，而且第一轮不能投票。其他人暂时看不到你的选择。'
+                  : `你选择了${election.ownAnswer ? '上警' : '不上警'}，上帝结束上警前可以更改。`}
+              </p>
+              <div className="night-form__actions">
+                <button
+                  className={
+                    election.ownAnswer === true
+                      ? 'primary-button'
+                      : 'secondary-button'
+                  }
+                  type="button"
+                  aria-pressed={election.ownAnswer === true}
+                  disabled={isBusy}
+                  onClick={() =>
+                    void submit({ type: 'answerSignUp', isStanding: true })
+                  }
+                >
+                  上警
+                </button>
+                <button
+                  className={
+                    election.ownAnswer === false
+                      ? 'primary-button'
+                      : 'secondary-button'
+                  }
+                  type="button"
+                  aria-pressed={election.ownAnswer === false}
+                  disabled={isBusy}
+                  onClick={() =>
+                    void submit({ type: 'answerSignUp', isStanding: false })
+                  }
+                >
+                  不上警
+                </button>
+              </div>
+            </>
+          ) : (
+            <p>你不能参加这次竞选。</p>
+          )}
+        </>
+      ) : (
+        <>
+          <h2 id="election-title">
+            {election.stage === 'pk' ? '警长 PK 台' : '竞选警长'}
+          </h2>
+          <p>
+            {election.candidates.length > 0
+              ? `${election.stage === 'pk' ? '台上的是' : '正在竞选的是'} ${formatSeats(election.candidates)}。`
+              : '没有人竞选。'}
+            {election.withdrawnSeats.length > 0
+              ? `已退水：${formatSeats(election.withdrawnSeats)}。`
+              : ''}
+          </p>
+          {election.canWithdraw ? (
+            <button
+              className="secondary-button full-width"
+              type="button"
+              disabled={isBusy}
+              onClick={() => setIsWithdrawing(true)}
+            >
+              退水
+            </button>
+          ) : null}
+        </>
+      )}
+      {message}
+      {isWithdrawing && election.canWithdraw ? (
+        <ConfirmDialog
+          title="退出警长竞选？"
+          confirmLabel="确认退水"
+          onCancel={() => setIsWithdrawing(false)}
+          onConfirm={() => {
+            setIsWithdrawing(false);
+            void submit({ type: 'withdrawFromElection' });
+          }}
+        >
+          退水后不能再参选，第一轮也不能投票。如果进入 PK，你可以投票。
+        </ConfirmDialog>
       ) : null}
     </section>
   );
 }
+
+/** Looks the same on every phone; only what is inside differs. */
+function PrivateActions({ game, onCommand }: PlayerGamePanelProps) {
+  const { isBusy, message, submit } = useCommand(onCommand);
+  const [isConfirming, setIsConfirming] = useState(false);
+
+  return (
+    <details className="game-panel private-actions">
+      <summary>私密操作（只有你能看）</summary>
+      {game.canSelfDestruct ? (
+        <>
+          <p>你现在生效的牌可以自爆。自爆后只死这一张牌，马上入夜。</p>
+          <button
+            className="secondary-button full-width"
+            type="button"
+            disabled={isBusy}
+            onClick={() => setIsConfirming(true)}
+          >
+            自爆
+          </button>
+        </>
+      ) : (
+        <p>
+          你现在生效的牌没有可以在发言时使用的技能。每个人的页面都有这一栏。
+        </p>
+      )}
+      {message}
+      {isConfirming && game.canSelfDestruct ? (
+        <ConfirmDialog
+          title="确认自爆？"
+          confirmLabel="确认自爆"
+          onCancel={() => setIsConfirming(false)}
+          onConfirm={() => {
+            setIsConfirming(false);
+            void submit({ type: 'selfDestruct' });
+          }}
+        >
+          所有人都会看到是你自爆，这张牌立刻死亡。
+        </ConfirmDialog>
+      ) : null}
+    </details>
+  );
+}
+
+/** Where blowing up is possible, for whoever holds such a card. */
+const SPEECH_STAGES: readonly PlayerGameView['stage'][] = [
+  'speeches',
+  'election-sign-up',
+  'election-speeches',
+];
 
 function getStageText(game: PlayerGameView): { title: string; body: string } {
   switch (game.stage) {
@@ -349,6 +543,19 @@ function getStageText(game: PlayerGameView): { title: string; body: string } {
       return { title: '投票结果', body: '请等待上帝继续。' };
     case 'evening':
       return { title: '白天结束', body: '即将进入下一夜。' };
+    case 'blast':
+      return { title: '有人自爆', body: '马上入夜，请听上帝主持。' };
+    case 'election-sign-up':
+      return { title: '竞选警长', body: '死讯会在竞选结束后公布。' };
+    case 'election-speeches':
+      return {
+        title: '竞选发言',
+        body: '请按上帝的安排依次发言。死讯会在竞选结束后公布。',
+      };
+    case 'election-vote':
+      return { title: '投票选警长', body: '有投票权的玩家请在下面投票。' };
+    case 'election-vote-result':
+      return { title: '警长投票结果', body: '请等待上帝继续。' };
     case 'over':
       return {
         title: game.outcome ? OUTCOME_LABELS[game.outcome] : '游戏结束',
@@ -380,6 +587,10 @@ export function PlayerGamePanel(props: PlayerGamePanelProps) {
         />
       ) : null}
       {game.vote ? <VoteCard {...props} /> : null}
+      {game.election && !game.vote ? <ElectionCard {...props} /> : null}
+      {SPEECH_STAGES.includes(game.stage) ? (
+        <PrivateActions key={`${game.round}:${game.stage}`} {...props} />
+      ) : null}
 
       {game.news.length > 0 ? (
         <section className="game-panel news-list" aria-labelledby="news-title">
@@ -388,7 +599,7 @@ export function PlayerGamePanel(props: PlayerGamePanelProps) {
           </h2>
           <ol>
             {game.news.map((item, index) => (
-              <li key={index}>{formatNews(item)}</li>
+              <li key={index}>{formatNews(item, game.round)}</li>
             ))}
           </ol>
         </section>
@@ -406,6 +617,9 @@ export function PlayerGamePanel(props: PlayerGamePanelProps) {
               <span>
                 {seat.seatNumber === HOST_SEAT ? '上帝' : seat.nickname}
               </span>
+              {game.sheriffSeat === seat.seatNumber ? (
+                <small>警长</small>
+              ) : null}
               {seat.isOut ? <small>已出局</small> : null}
             </li>
           ))}

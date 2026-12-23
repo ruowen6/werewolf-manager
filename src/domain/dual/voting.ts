@@ -2,6 +2,8 @@ export interface VoteTotal {
   seat: number;
   votes: number;
   voterSeats: readonly number[];
+  /** Set when the sheriff is one of the voters, whose vote weighs more. */
+  sheriffSeat: number | null;
   crowBonus: number;
 }
 
@@ -11,18 +13,21 @@ export interface VoteRecord {
   totals: readonly VoteTotal[];
   abstainedSeats: readonly number[];
   leadingSeats: readonly number[];
-  outcome: 'exile' | 'tie' | 'no-votes';
+  outcome: 'single' | 'tie' | 'no-votes';
 }
 
 const CROW_BONUS = 1;
+const SHERIFF_WEIGHT = 1.5;
 
 /** The crow's vote counts even when nobody else voted for that seat. */
 export function tallyVotes(input: {
   stage: VoteRecord['stage'];
   ballots: Readonly<Record<number, number | null>>;
   candidates: readonly number[];
-  cursedSeat: number | null;
+  cursedSeat?: number | null;
+  sheriffSeat?: number | null;
 }): VoteRecord {
+  const { cursedSeat = null, sheriffSeat = null } = input;
   const ballots = Object.entries(input.ballots).map(([voter, target]) => ({
     voter: Number(voter),
     target,
@@ -32,11 +37,15 @@ export function tallyVotes(input: {
       const voterSeats = ballots
         .filter((ballot) => ballot.target === seat)
         .map((ballot) => ballot.voter);
-      const crowBonus = seat === input.cursedSeat ? CROW_BONUS : 0;
+      const crowBonus = seat === cursedSeat ? CROW_BONUS : 0;
+      const hasSheriff =
+        sheriffSeat !== null && voterSeats.includes(sheriffSeat);
       return {
         seat,
-        votes: voterSeats.length + crowBonus,
+        votes:
+          voterSeats.length + (hasSheriff ? SHERIFF_WEIGHT - 1 : 0) + crowBonus,
         voterSeats,
+        sheriffSeat: hasSheriff ? sheriffSeat : null,
         crowBonus,
       };
     })
@@ -59,7 +68,7 @@ export function tallyVotes(input: {
       leadingSeats.length === 0
         ? 'no-votes'
         : leadingSeats.length === 1
-          ? 'exile'
+          ? 'single'
           : 'tie',
   };
 }

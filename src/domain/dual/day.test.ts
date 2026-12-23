@@ -113,7 +113,7 @@ describe('投票', () => {
   it('每人一票，可以投自己；票数最多的人被放逐，只死一张牌', () => {
     const counted = vote(gameAt('vote'), { 1: 2, 2: 2, 3: 5 });
     expect(counted.vote?.record).toMatchObject({
-      outcome: 'exile',
+      outcome: 'single',
       leadingSeats: [2],
       abstainedSeats: [4, 5, 6, 7],
       totals: [
@@ -144,7 +144,7 @@ describe('投票', () => {
       leadingSeats: [2, 6],
     });
     expect(vote(cursed, {}).vote?.record).toMatchObject({
-      outcome: 'exile',
+      outcome: 'single',
       totals: [{ seat: 6, votes: 1, voterSeats: [], crowBonus: 1 }],
     });
   });
@@ -430,6 +430,7 @@ describe('炸弹人', () => {
           {
             ...gameAt('dawn'),
             stage: 'settling',
+            heldNights: [{ round: 1, effects: [], silencedSeat: null }],
             window: {
               kind: 'night',
               status: 'ready',

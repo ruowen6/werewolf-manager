@@ -8,6 +8,7 @@ export const WITCH_LATER_SELF_SAVE_FIELD = 'witch-later-self-save';
 export const WITCH_BOTH_POTIONS_FIELD = 'witch-both-potions';
 export const DAWN_ORDER_FIELD = 'dawn-order';
 export const BOMB_SKILLS_FIELD = 'bomb-death-skills';
+export const SHERIFF_FIELD = 'sheriff-election';
 
 /** Known to the app but not dealt; the host can turn a card into one. */
 export const EXTRA_DUAL_ROLES: readonly RoleCatalogEntry[] = [
@@ -48,8 +49,10 @@ export const FIRST_DUAL_BOARD: DualBoardSetup = {
       group: 'werewolf',
       symbol: '🐺',
       summary: '生效时参与狼队行动，每夜由狼队选择一个目标。',
-      description: '只有当前生效的普狼参与狼队睁眼。狼队可以主动空刀。',
+      description:
+        '只有当前生效的普狼参与狼队睁眼。狼队可以主动空刀。警长竞选和白天发言时可以自爆，立刻入夜。',
       defaultCount: 1,
+      canSelfDestruct: true,
     },
     {
       id: 'hidden_wolf',
@@ -254,6 +257,26 @@ export const FIRST_DUAL_BOARD: DualBoardSetup = {
           value: 'not-allowed',
           label: '不允许',
           description: '同一夜最多用一瓶。',
+        },
+      ],
+    },
+    {
+      id: SHERIFF_FIELD,
+      label: '警长竞选',
+      description:
+        '第一夜之后、公布死讯之前竞选。警长的放逐票算 1.5 票。上帝不能当警长。',
+      sourceRuleId: '双身份规则 11.8',
+      defaultValue: 'enabled',
+      options: [
+        {
+          value: 'enabled',
+          label: '有警长',
+          description: '第一夜结束后先选警长。',
+        },
+        {
+          value: 'disabled',
+          label: '没有警长',
+          description: '天亮后直接公布死讯。',
         },
       ],
     },

@@ -5,13 +5,15 @@
  * closes. Reaching a victory condition pauses the window; it never ends a game.
  */
 
-export type EffectType = 'wolf-attack' | 'poison' | 'shot' | 'bomb' | 'exile';
+export type EffectType =
+  'wolf-attack' | 'poison' | 'shot' | 'bomb' | 'exile' | 'blast';
 export type DeathCause = EffectType;
 export type Winner = 'good' | 'wolf';
 export type Outcome = Winner | 'draw' | 'third-party';
 
 /** What a window settles, which also decides what follows once it closes. */
-export type WindowKind = 'night' | 'shots' | 'bomb' | 'rogue' | 'exile';
+export type WindowKind =
+  'night' | 'shots' | 'bomb' | 'rogue' | 'exile' | 'blast';
 
 export interface Effect {
   type: EffectType;

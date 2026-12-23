@@ -50,14 +50,58 @@ export function ShotForm({
   );
 }
 
+export function BadgeForm({
+  seats,
+  names,
+  isBusy,
+  onSubmit,
+}: FormProps & {
+  seats: readonly SeatOption[];
+  onSubmit: (targetSeat: number | null) => void;
+}) {
+  const [seat, setSeat] = useState<number | null>(null);
+
+  return (
+    <div className="night-form">
+      <SeatPicker
+        label="选择接收警徽的玩家"
+        options={seats}
+        names={names}
+        selectedSeat={seat}
+        onSelect={setSeat}
+      />
+      <div className="night-form__actions">
+        <button
+          className="primary-button"
+          type="button"
+          disabled={isBusy || seat === null}
+          onClick={() => onSubmit(seat)}
+        >
+          {seat === null ? '请先选择一名玩家' : `把警徽交给 ${seat} 号`}
+        </button>
+        <button
+          className="secondary-button"
+          type="button"
+          disabled={isBusy}
+          onClick={() => onSubmit(null)}
+        >
+          撕毁警徽
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function VoteForm({
   candidates,
   names,
   hasVoted,
   ownTarget,
+  label = '选择要放逐的玩家',
   isBusy,
   onSubmit,
 }: FormProps & {
+  label?: string;
   candidates: readonly number[];
   hasVoted: boolean;
   ownTarget: number | null;
@@ -74,7 +118,7 @@ export function VoteForm({
         </p>
       ) : null}
       <SeatPicker
-        label="选择要放逐的玩家"
+        label={label}
         options={candidates.map((candidate) => ({
           seat: candidate,
           blockedBy: null,
