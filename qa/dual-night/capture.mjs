@@ -183,7 +183,32 @@ try {
     assert(true, 'the victim sees which card has died');
   }
 
-  await host.click('结束白天，进入下一夜');
+  // A day on which nobody votes, shoots or uses a skill.
+  const passes = [
+    '不开枪',
+    '继续结算',
+    '公布结果，继续',
+    '念完了，继续',
+    '发言结束，开始投票',
+    '没投的记为弃票，计票',
+    '记为不发动，继续',
+  ];
+  const isOffered = (label) =>
+    host.evaluate(
+      `[...document.querySelectorAll('${CONSOLE} button')].some((button) => !button.disabled && button.textContent.trim() === '${label}')`,
+    );
+  while (!(await isOffered('天黑，进入下一夜'))) {
+    await host.evaluate(
+      `document.querySelector('[aria-label="等待决定"] details')?.setAttribute('open', '')`,
+    );
+    for (const label of passes) {
+      if (!(await isOffered(label))) continue;
+      await host.click(label, CONSOLE);
+      break;
+    }
+    await sleep(120);
+  }
+  await host.click('天黑，进入下一夜');
   await Promise.all(players.map((player) => player.waitFor('第 2 夜')));
   assert(
     await players[0].evaluate(
