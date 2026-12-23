@@ -452,6 +452,9 @@ function ElectionCard({ game, onCommand }: PlayerGamePanelProps) {
             {election.withdrawnSeats.length > 0
               ? `已退水：${formatSeats(election.withdrawnSeats)}。`
               : ''}
+            {election.step === 'speeches' && !election.canAnybodyVote
+              ? '每个人都上过警，没有人能投票。退水到只剩一人就自动当选，否则本局没有警长。'
+              : ''}
           </p>
           {election.canWithdraw ? (
             <button
@@ -554,7 +557,7 @@ function getStageText(game: PlayerGameView): { title: string; body: string } {
     case 'election-vote':
       return { title: '投票选警长', body: '有投票权的玩家请在下面投票。' };
     case 'election-vote-result':
-      return { title: '警长投票结果', body: '请等待上帝继续。' };
+      return { title: '警长竞选结果', body: '请等待上帝继续。' };
     case 'over':
       return {
         title: game.outcome ? OUTCOME_LABELS[game.outcome] : '游戏结束',

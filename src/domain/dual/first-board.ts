@@ -9,6 +9,7 @@ export const WITCH_BOTH_POTIONS_FIELD = 'witch-both-potions';
 export const DAWN_ORDER_FIELD = 'dawn-order';
 export const BOMB_SKILLS_FIELD = 'bomb-death-skills';
 export const SHERIFF_FIELD = 'sheriff-election';
+export const FULL_SIGN_UP_FIELD = 'full-sign-up';
 export const HELD_SILENCE_FIELD = 'held-silence';
 export const HELD_POISON_GUN_FIELD = 'held-poison-gun';
 
@@ -279,6 +280,26 @@ export const FIRST_DUAL_BOARD: DualBoardSetup = {
           value: 'disabled',
           label: '没有警长',
           description: '天亮后直接公布死讯。',
+        },
+      ],
+    },
+    {
+      id: FULL_SIGN_UP_FIELD,
+      label: '全员上警时的竞选发言',
+      description:
+        '2 到 7 号全部上警时，没有人能投票，所以没有警长。发言时退水到只剩一人，仍然自动当选。',
+      sourceRuleId: '用户确认 2026-12-23',
+      defaultValue: 'speeches',
+      options: [
+        {
+          value: 'speeches',
+          label: '保留发言',
+          description: '照常依次发言，再宣布没有警长。',
+        },
+        {
+          value: 'skip',
+          label: '不保留',
+          description: '直接宣布没有警长，接着公布死讯。',
         },
       ],
     },

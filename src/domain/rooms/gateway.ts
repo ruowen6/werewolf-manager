@@ -101,6 +101,8 @@ export interface PlayerElectionView {
   canSignUp: boolean;
   ownAnswer: boolean | null;
   canWithdraw: boolean;
+  /** False once the sign-up has closed with everybody standing. */
+  canAnybodyVote: boolean;
 }
 
 /**

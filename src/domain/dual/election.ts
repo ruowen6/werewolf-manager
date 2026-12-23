@@ -1,5 +1,6 @@
 import type { DualBoardConfiguration } from '../rooms/board';
 import { RoomError } from '../rooms/errors';
+import { FULL_SIGN_UP_FIELD } from './first-board';
 import {
   getActiveCard,
   getSeatOptions,
@@ -79,6 +80,11 @@ export function getElectionVoters(game: DualGame): number[] {
         : election.signUps[seat] !== true)
     );
   });
+}
+
+/** Nobody can when everybody has stood. Then there is no vote to open. */
+export function canAnybodyVote(game: DualGame): boolean {
+  return getElectionVoters(game).length > 0;
 }
 
 /** Can be changed until the host closes the sign-up. */
@@ -165,7 +171,11 @@ export function castElectionBallot(
   });
 }
 
-function closeSignUp(game: DualGame, passIfMissing: boolean): DualGame {
+function closeSignUp(
+  game: DualGame,
+  board: DualBoardConfiguration,
+  passIfMissing: boolean,
+): DualGame {
   const { signUps } = requireElection(game);
   const seats = getElectionSeats(game);
   if (!passIfMissing && seats.some((seat) => !(seat in signUps))) {
@@ -176,15 +186,21 @@ function closeSignUp(game: DualGame, passIfMissing: boolean): DualGame {
       seats.map((seat) => [seat, signUps[seat] ?? false]),
     ),
   });
-  return {
+  const logged: DualGame = {
     ...closed,
     log: [
       ...game.log,
       { type: 'candidates', round: game.round, seats: getCandidates(closed) },
     ],
   };
+  // Everybody stands, and the host has chosen not to hear speeches for nothing.
+  return !canAnybodyVote(logged) &&
+    board.ruleSelections[FULL_SIGN_UP_FIELD] === 'skip'
+    ? countBallots(logged, true)
+    : logged;
 }
 
+/** Without any voter this is how the host announces that there is no sheriff. */
 function countBallots(game: DualGame, passIfMissing: boolean): DualGame {
   const election = requireElection(game);
   const voters = getElectionVoters(game);
@@ -240,17 +256,20 @@ export function continueElection(
   if (election.step !== step) throw new RoomError('STEP_CHANGED');
   switch (step) {
     case 'sign-up':
-      return closeSignUp(game, passIfMissing);
+      return closeSignUp(game, board, passIfMissing);
     case 'speeches': {
       // The last one standing is elected without a vote; with nobody left the
       // game has no sheriff.
       const candidates = getCandidates(game);
-      return candidates.length > 1
+      if (candidates.length <= 1) {
+        return finishElection(game, board, candidates[0] ?? null);
+      }
+      return canAnybodyVote(game)
         ? {
             ...toStep(game, 'vote', { ballots: {}, record: null }),
             voteNumber: game.voteNumber + 1,
           }
-        : finishElection(game, board, candidates[0] ?? null);
+        : countBallots(game, true);
     }
     case 'vote':
       return countBallots(game, passIfMissing);

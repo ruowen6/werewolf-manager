@@ -888,6 +888,33 @@ export function describeRoomGatewayContract(
       });
     });
 
+    it('全员上警：上警结束前看不出来，结束后才说明没有人能投票', async () => {
+      const { host, players } = await electionRoom(() => true, 3);
+      for (const player of players) {
+        await player.runPlayerCommand({
+          type: 'answerSignUp',
+          isStanding: true,
+        });
+      }
+      const read = async () =>
+        (await (players[0] as RoomGateway).resumePlayerRoom())?.game?.election;
+      expect(await read()).toMatchObject({
+        candidates: [],
+        answeredCount: 6,
+        canAnybodyVote: true,
+      });
+      await continueElection(host, 'sign-up');
+      expect(await read()).toMatchObject({
+        candidates: [2, 3, 4, 5, 6, 7],
+        canAnybodyVote: false,
+      });
+      await continueElection(host, 'speeches');
+      expect((await players[0]?.resumePlayerRoom())?.game).toMatchObject({
+        stage: 'election-vote-result',
+        vote: null,
+      });
+    });
+
     it('自爆：只有本人知道自己能自爆，别人的画面和拒绝理由都一样', async () => {
       const { host, players } = await electionRoom(
         (game) => upperSeatOf(game, 'wolf') > 1,

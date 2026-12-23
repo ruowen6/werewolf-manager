@@ -16,6 +16,7 @@ import {
 } from './day';
 import {
   answerSignUp,
+  canAnybodyVote,
   castElectionBallot,
   continueElection,
   getCandidates,
@@ -27,7 +28,11 @@ import {
   setCandidacy,
   withdraw,
 } from './election';
-import { HELD_POISON_GUN_FIELD, HELD_SILENCE_FIELD } from './first-board';
+import {
+  FULL_SIGN_UP_FIELD,
+  HELD_POISON_GUN_FIELD,
+  HELD_SILENCE_FIELD,
+} from './first-board';
 import {
   advanceNight,
   createGame,
@@ -277,19 +282,95 @@ describe('警长竞选', () => {
     }
   });
 
-  it('上帝没有警长票；2 到 7 号全部上警时没有人能投，没有警长', () => {
+  it('上帝没有警长票，PK 也没有', () => {
     const voting = go(standing([3, 4]));
     expect(getElectionVoters(voting)).not.toContain(1);
     expectCode(() => castElectionBallot(voting, 1, 3), 'NOT_YOUR_TURN');
     const pk = go(go(elect(standing([3, 4]), { 2: 3, 5: 4 })));
     expect(pk.election).toMatchObject({ step: 'vote', stage: 'pk' });
     expectCode(() => castElectionBallot(pk, 1, 3), 'NOT_YOUR_TURN');
+  });
 
-    const everybody = go(standing([2, 3, 4, 5, 6, 7]));
-    expect(getElectionVoters(everybody)).toEqual([]);
-    const counted = go(everybody, false);
-    expect(counted.election?.record?.outcome).toBe('no-votes');
-    expect(go(counted).sheriffKey).toBeNull();
+  describe('2 到 7 号全部上警', () => {
+    const everybody = [2, 3, 4, 5, 6, 7];
+    const skip: DualBoardConfiguration = {
+      ...RULES,
+      ruleSelections: { ...RULES.ruleSelections, [FULL_SIGN_UP_FIELD]: 'skip' },
+    };
+    const closeSignUp = (
+      seats: readonly number[],
+      rules: DualBoardConfiguration,
+    ) =>
+      continueElection(
+        seats.reduce(
+          (game, seat) => answerSignUp(game, seat, true),
+          endNight(newGame(), attack(6), rules),
+        ),
+        rules,
+        'sign-up',
+        true,
+      );
+
+    /** Announced without a vote, then the first night is settled. */
+    function expectNoSheriff(announced: DualGame) {
+      expect(announced.election).toMatchObject({
+        step: 'vote-result',
+        record: { outcome: 'no-votes', totals: [], abstainedSeats: [] },
+      });
+      expect(announced.voteNumber).toBe(0);
+      const settled = go(announced);
+      expect(settled).toMatchObject({ stage: 'settling', sheriffKey: null });
+      expect(settled.news.at(-1)).toEqual({ type: 'sheriff', seat: null });
+      expect(deadKeys(settled)).toEqual(['6:upper']);
+    }
+
+    it('默认保留发言：发言后宣布没有警长，不进入投票', () => {
+      const speeches = closeSignUp(everybody, RULES);
+      expect(speeches.election?.step).toBe('speeches');
+      expect(canAnybodyVote(speeches)).toBe(false);
+      expectNoSheriff(go(speeches));
+      // Whoever withdraws gets no vote either.
+      expectNoSheriff(go(withdraw(speeches, 4)));
+    });
+
+    it('保留发言时，退水到只剩一人自动当选', () => {
+      const last = [2, 3, 4, 5, 6].reduce(
+        withdraw,
+        closeSignUp(everybody, RULES),
+      );
+      expect(go(last)).toMatchObject({
+        stage: 'settling',
+        sheriffKey: '7:upper',
+      });
+    });
+
+    it('保留发言时可以自爆，天亮后继续，仍然没有人能投票', () => {
+      const night = close(blast(closeSignUp(everybody, RULES)));
+      const resumed = endNight(night);
+      expect(resumed.election).toMatchObject({
+        step: 'speeches',
+        isResumed: true,
+      });
+      expect(getCandidates(resumed)).toEqual([3, 4, 5, 6, 7]);
+      expectNoSheriff(go(resumed));
+    });
+
+    it('配置为不保留：上警结束就宣布，不能再退水或自爆', () => {
+      const announced = closeSignUp(everybody, skip);
+      expectCode(() => withdraw(announced, 4), 'STEP_CHANGED');
+      expectCode(() => blast(announced), 'NOT_YOUR_TURN');
+      expectNoSheriff(announced);
+    });
+
+    it('有一个人没上警时，两种配置都照常发言和投票', () => {
+      for (const rules of [RULES, skip]) {
+        const speeches = closeSignUp([2, 3, 4, 5, 6], rules);
+        expect(speeches.election?.step).toBe('speeches');
+        const voting = go(speeches);
+        expect(voting.election?.step).toBe('vote');
+        expect(getElectionVoters(voting)).toEqual([7]);
+      }
+    });
   });
 
   it('上帝可以代为上警、退水，也可以改回来', () => {

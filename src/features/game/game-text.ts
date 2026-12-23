@@ -85,7 +85,15 @@ export function formatVote(record: VoteRecord): string {
   return `${formatTotals(record)}${result}`;
 }
 
+/** Everybody stood, so nobody was left to vote. */
+function hasNoVoters(record: VoteRecord): boolean {
+  return record.totals.length === 0 && record.abstainedSeats.length === 0;
+}
+
 export function formatElectionVote(record: VoteRecord): string {
+  if (hasNoVoters(record)) {
+    return '每个人都上过警，没有人能投票，本局没有警长。';
+  }
   const leaders = formatSeats(record.leadingSeats);
   const result = {
     single: `${leaders}当选警长。`,
@@ -130,6 +138,7 @@ export function formatNews(news: PublicNews, currentRound: number): string {
     case 'no-exile':
       return '今天没有人被放逐。';
     case 'election-vote':
+      if (hasNoVoters(news.record)) return formatElectionVote(news.record);
       return `${news.record.stage === 'pk' ? '警长 PK 投票' : '警长投票'}：${formatElectionVote(news.record)}`;
     case 'sheriff':
       return news.seat === null

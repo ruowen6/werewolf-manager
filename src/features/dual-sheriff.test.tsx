@@ -9,7 +9,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { App } from '../app/App';
 import { createMemoryAppRouter } from '../app/router';
+import { FULL_SIGN_UP_FIELD } from '../domain/dual/first-board';
 import type { ElectionStep } from '../domain/dual/game';
+import type { DualBoardConfiguration } from '../domain/rooms/board';
 import type {
   HostCommand,
   HostGameView,
@@ -68,11 +70,12 @@ async function endNight(
 async function startElection(
   attackedSeat: (game: HostGameView) => number | null = () => null,
   silencedSeat: number | null = null,
+  board: DualBoardConfiguration = TEST_SHERIFF_BOARD,
 ) {
   for (let attempt = 0; attempt < 300; attempt += 1) {
     const backend = createTestBackend();
     const host = backend.createDevice();
-    const { code } = await host.createRoom(TEST_SHERIFF_BOARD);
+    const { code } = await host.createRoom(board);
     const players: RoomGateway[] = [];
     for (let seat = 2; seat <= 7; seat += 1) {
       const device = backend.createDevice();
@@ -181,6 +184,45 @@ describe('警长竞选：上帝控制台', () => {
     expect(await findLine('没有人竞选，本局没有警长。')).toBeVisible();
     await press('念完了，结束竞选');
     expect((await host.getHostGame()).sheriff).toBeNull();
+  });
+
+  it('全员上警时默认保留发言，说完宣布没有警长，不投票', async () => {
+    const { host, playerAt } = await startElection();
+    await stand(host, [2, 3, 4, 5, 6, 7]);
+    renderRoute('/join', playerAt(4));
+    expect(
+      await screen.findByText(/每个人都上过警，没有人能投票。/),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: '退水' })).toBeVisible();
+    cleanup();
+
+    renderRoute('/host', host);
+    expect(
+      await findLine(/^每个人都上过警，请照常依次发言，发言时可以退水。/),
+    ).toBeVisible();
+    await press('发言结束，宣布没有警长');
+    expect(
+      await findLine('每个人都上过警，没有人能投票，本局没有警长。'),
+    ).toBeVisible();
+    await press('念完了，结束竞选');
+    expect(
+      await screen.findByRole('button', { name: '天亮，公布结果' }),
+    ).toBeVisible();
+  });
+
+  it('全员上警且配置为不保留时，上警结束就宣布没有警长', async () => {
+    const { host } = await startElection(() => null, null, {
+      ...TEST_SHERIFF_BOARD,
+      ruleSelections: {
+        ...TEST_SHERIFF_BOARD.ruleSelections,
+        [FULL_SIGN_UP_FIELD]: 'skip',
+      },
+    });
+    await stand(host, [2, 3, 4, 5, 6, 7]);
+    renderRoute('/host', host);
+    expect(
+      await findLine('每个人都上过警，没有人能投票，本局没有警长。'),
+    ).toBeVisible();
   });
 
   it('警长夜里死亡：先处理警徽，提醒上帝不要念，再一起公布', async () => {

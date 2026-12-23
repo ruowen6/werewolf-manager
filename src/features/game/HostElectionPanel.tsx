@@ -15,11 +15,14 @@ export const ELECTION_STEP_LABELS: Record<ElectionStep, string> = {
   'sign-up': '警长竞选 · 上警',
   speeches: '警长竞选 · 发言',
   vote: '警长竞选 · 投票',
-  'vote-result': '警长竞选 · 公布票数',
+  'vote-result': '警长竞选 · 公布结果',
 };
 
+const NO_VOTERS_LINE =
+  '没有人能投票：退水到只剩一人就自动当选，否则本局没有警长。';
+
 export function getElectionLine(election: HostElection): string {
-  const { step, stage, candidates, isResumed } = election;
+  const { step, stage, candidates, voters, isResumed } = election;
   const lead = isResumed
     ? '天亮了，死讯稍后公布。继续警长竞选。'
     : step === 'sign-up'
@@ -36,15 +39,15 @@ export function getElectionLine(election: HostElection): string {
         return `${lead}只有 ${candidates[0]} 号竞选，${candidates[0]} 号自动当选警长。`;
       }
       if (isResumed) {
-        return `${lead}还在竞选的是 ${formatSeats(candidates)}，请从刚才发言的玩家继续。`;
+        return `${lead}还在竞选的是 ${formatSeats(candidates)}，请从刚才发言的玩家继续。${voters.length === 0 ? NO_VOTERS_LINE : ''}`;
+      }
+      if (voters.length === 0) {
+        return `每个人都上过警，请照常依次发言，发言时可以退水。${NO_VOTERS_LINE}`;
       }
       return stage === 'pk'
         ? `${formatSeats(candidates)}在 PK 台上，请依次再发言一轮。`
         : `上警的是 ${formatSeats(candidates)}，请依次发言。投票开始前可以退水。`;
     case 'vote':
-      if (election.voters.length === 0) {
-        return '每个人都上过警，这一轮没有人能投票。';
-      }
       return stage === 'pk'
         ? '开始 PK 投票。除了 PK 台上的玩家，其他人都可以在手机上投票。'
         : '开始投票选警长。没有上过警的玩家请在手机上投票，退水的玩家这一轮不能投。';
@@ -136,15 +139,16 @@ function CandidateTable({
 function getContinueLabel(election: HostElection): string {
   const { step, candidates, record } = election;
   if (step === 'sign-up') return '上警结束，继续';
-  if (step === 'vote') {
-    return election.voters.length > 0 ? '全部投完，计票' : '念完了，继续';
-  }
+  if (step === 'vote') return '全部投完，计票';
   if (step === 'vote-result') {
     return record?.outcome === 'tie' && election.stage === 'first'
       ? '念完了，进入 PK'
       : '念完了，结束竞选';
   }
-  return candidates.length > 1 ? '发言结束，开始投票' : '念完了，结束竞选';
+  if (candidates.length <= 1) return '念完了，结束竞选';
+  return election.voters.length > 0
+    ? '发言结束，开始投票'
+    : '发言结束，宣布没有警长';
 }
 
 export function HostElectionPanel(props: HostDayPanelProps) {

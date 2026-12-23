@@ -15,6 +15,7 @@ import {
   needsBadgeDecision,
 } from '../dual/day';
 import {
+  canAnybodyVote,
   getCandidates,
   getElectionSeats,
   getElectionVoters,
@@ -376,6 +377,8 @@ function toPlayerElection(
       election.step === 'speeches' &&
       election.stage === 'first' &&
       candidates.includes(seat),
+    // While people still answer, this would give their choices away.
+    canAnybodyVote: isSignUp || canAnybodyVote(game),
   };
 }
 
