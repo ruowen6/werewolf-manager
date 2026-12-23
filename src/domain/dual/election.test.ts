@@ -557,13 +557,15 @@ describe('移交警徽', () => {
 });
 
 describe('自爆', () => {
-  it('只有普狼可以，投票开始后不行；拒绝的理由都一样', () => {
+  it('只有普狼可以，上警时和投票开始后不行；拒绝的理由都一样', () => {
     const speeches = dayWithSheriff(4, 'speeches');
     expect(
       [1, 2, 3, 4, 5, 6, 7].filter((seat) => maySelfDestruct(speeches, seat)),
     ).toEqual([2]);
     expectCode(() => blast(speeches, 3), 'NOT_YOUR_TURN');
     expectCode(() => blast(next(speeches)), 'NOT_YOUR_TURN');
+    expectCode(() => blast(endNight(newGame())), 'NOT_YOUR_TURN');
+    expect(maySelfDestruct(standing([3, 4]), 2)).toBe(true);
     expectCode(() => blast(go(standing([3, 4]))), 'NOT_YOUR_TURN');
     expectCode(() => blast(newGame()), 'NOT_YOUR_TURN');
     const hidden = changeStatuses(speeches, {
@@ -626,6 +628,39 @@ describe('自爆', () => {
     const resumed = endNight(close(blast(pk)));
     expect(getCandidates(resumed)).toEqual([3]);
     expect(go(resumed).sheriffKey).toBe('3:upper');
+  });
+
+  it('三人 PK 时一人自爆，剩下的人继续 PK，台下的人继续投票', () => {
+    const pk = go(elect(standing([2, 3, 4]), { 5: 2, 6: 3, 7: 4 }));
+    expect(getCandidates(pk)).toEqual([2, 3, 4]);
+    // Nobody may withdraw any more, but a wolf may still blow up.
+    expectCode(() => withdraw(pk, 2), 'STEP_CHANGED');
+    const resumed = endNight(close(blast(pk)));
+    expect(resumed.election).toMatchObject({
+      step: 'speeches',
+      stage: 'pk',
+      isResumed: true,
+    });
+    expect(getCandidates(resumed)).toEqual([3, 4]);
+
+    const voting = go(resumed);
+    expect(voting.election?.step).toBe('vote');
+    expect(getElectionVoters(voting)).toEqual([2, 5, 6, 7]);
+    expectCode(() => castElectionBallot(voting, 5, 2), 'INVALID_ACTION');
+    expect(go(elect(voting, { 5: 3, 6: 3, 7: 4 })).sheriffKey).toBe('3:upper');
+    expect(go(elect(voting, { 5: 3, 7: 4 })).sheriffKey).toBeNull();
+  });
+
+  it('四人 PK 时也一样', () => {
+    const { election, ...game } = go(
+      elect(standing([2, 3, 4, 5]), { 6: 2, 7: 3 }),
+    );
+    // Two voters cannot tie four candidates, so the run-off is set up here.
+    const pk: DualGame = {
+      ...game,
+      election: election && { ...election, pkSeats: [2, 3, 4, 5] },
+    };
+    expect(getCandidates(endNight(close(blast(pk))))).toEqual([3, 4, 5]);
   });
 
   it('首夜和次夜的死讯分开公布', () => {

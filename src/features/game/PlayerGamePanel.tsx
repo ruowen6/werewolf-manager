@@ -522,7 +522,6 @@ function PrivateActions({ game, onCommand }: PlayerGamePanelProps) {
 /** Where blowing up is possible, for whoever holds such a card. */
 const SPEECH_STAGES: readonly PlayerGameView['stage'][] = [
   'speeches',
-  'election-sign-up',
   'election-speeches',
 ];
 

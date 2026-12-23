@@ -921,6 +921,16 @@ export function describeRoomGatewayContract(
         3,
       );
       const wolf = upperSeatOf(await host.getHostGame(), 'wolf');
+      // Nobody can during the sign-up, and nothing says who will be able to.
+      expect((await host.getHostGame()).selfDestructs).toEqual([]);
+      for (const player of players) {
+        const room = await player.resumePlayerRoom();
+        expect(room?.game?.selfDestruct).toBeNull();
+        await expectCode(
+          player.runPlayerCommand({ type: 'selfDestruct', pointedSeat: null }),
+          'NOT_YOUR_TURN',
+        );
+      }
       for (const seat of [2, 3, 4]) {
         await run(
           host,

@@ -365,13 +365,10 @@ function toPlayerElection(
     step: election.step,
     stage: election.stage,
     candidates: isSignUp ? [] : candidates,
-    withdrawnSeats: isSignUp ? [] : election.withdrawnSeats,
+    withdrawnSeats: election.withdrawnSeats,
     answeredCount: seats.filter((other) => other in election.signUps).length,
     answerCount: seats.length,
-    canSignUp:
-      isSignUp &&
-      seats.includes(seat) &&
-      !election.withdrawnSeats.includes(seat),
+    canSignUp: isSignUp && seats.includes(seat),
     ownAnswer: election.signUps[seat] ?? null,
     canWithdraw:
       election.step === 'speeches' &&

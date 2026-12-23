@@ -95,10 +95,7 @@ export function answerSignUp(
 ): DualGame {
   const election = requireElection(game);
   if (election.step !== 'sign-up') throw new RoomError('STEP_CHANGED');
-  if (
-    !getElectionSeats(game).includes(seat) ||
-    election.withdrawnSeats.includes(seat)
-  ) {
+  if (!getElectionSeats(game).includes(seat)) {
     throw new RoomError('NOT_YOUR_TURN');
   }
   return withElection(game, {
@@ -308,11 +305,14 @@ export function getPointOptions(game: DualGame, seat: number): SeatOption[] {
   );
 }
 
-/** Only while others speak, and never once a vote has been opened. */
+/**
+ * Only while candidates or, by day, everybody speaks. Not during the sign-up,
+ * and never once a vote has been opened.
+ */
 export function maySelfDestruct(game: DualGame, seat: number): boolean {
   const isOpen =
     game.stage === 'election'
-      ? game.election?.step === 'sign-up' || game.election?.step === 'speeches'
+      ? game.election?.step === 'speeches'
       : game.stage === 'day' && game.dayStep === 'speeches';
   const card = getActiveCard(game, seat);
   return (

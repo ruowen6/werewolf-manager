@@ -53,7 +53,7 @@ export const FIRST_DUAL_BOARD: DualBoardSetup = {
       symbol: '🐺',
       summary: '生效时参与狼队行动，每夜由狼队选择一个目标。',
       description:
-        '只有当前生效的普狼参与狼队睁眼。狼队可以主动空刀。警长竞选和白天发言时可以自爆并指刀，立刻入夜。',
+        '只有当前生效的普狼参与狼队睁眼。狼队可以主动空刀。竞选发言和白天发言时可以自爆并指刀，立刻入夜。',
       defaultCount: 1,
       canSelfDestruct: true,
     },

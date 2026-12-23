@@ -397,10 +397,16 @@ describe('警长竞选：玩家端', () => {
     expect(await screen.findByText('3 号当选警长。')).toBeVisible();
   });
 
-  it('每个人发言时都有同样的私密操作，只有普狼打开后能自爆', async () => {
+  it('上警时谁都没有私密操作；发言时人人都有，只有普狼打开后能自爆', async () => {
     const { host, wolf, elder, playerAt } = await startElection();
-    await stand(host, [2, 3]);
     const summary = '私密操作（只有你能看）';
+    for (const seat of [wolf, elder]) {
+      renderRoute('/join', playerAt(seat));
+      await findLine('竞选警长 · 已选 0/6');
+      expect(screen.queryByText(summary)).not.toBeInTheDocument();
+      cleanup();
+    }
+    await stand(host, [2, 3]);
     const other = renderRoute('/join', playerAt(elder));
     fireEvent.click(await screen.findByText(summary));
     expect(

@@ -94,10 +94,9 @@ function CandidateTable({
               : election.signUps[seat]
                 ? 'standing'
                 : 'none';
-          const choices: readonly Candidacy[] =
-            isSignUp && candidacy !== 'withdrawn'
-              ? ['none', 'standing']
-              : ['none', 'standing', 'withdrawn'];
+          const choices: readonly Candidacy[] = isSignUp
+            ? ['none', 'standing']
+            : ['none', 'standing', 'withdrawn'];
           return (
             <li key={seat}>
               <label htmlFor={`candidacy-${seat}`}>
