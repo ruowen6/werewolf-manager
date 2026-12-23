@@ -7,6 +7,8 @@
 //   tie      two ties, so that the game has no sheriff
 //   blast    the wolf blows up during the election and points at somebody; the
 //            election goes on a day later, and two nights' silence is kept
+//   full     everybody stands: speeches as usual, but nobody can vote
+//   skip     the same, with the setting that leaves the speeches out
 //   badge    the sheriff dies in the first night and passes the badge on
 //   bomb     the exiled bomb kills its voters, the sheriff among them
 //
@@ -64,9 +66,12 @@ const lowerSeats = (seat) =>
   [2, 3, 4, 5, 6, 7].filter((other) => other !== seat);
 
 /** Opens a room whose players put a wanted card on top if they hold one. */
-async function startGame(...wantedRoles) {
+async function startGame(wantedRoles = [], settings = {}) {
   host = await openDevice('host', '/host', 390, 844);
   devices.push(host);
+  for (const [field, value] of Object.entries(settings)) {
+    await host.choose(`input[name="${field}"][value="${value}"]`);
+  }
   await host.click('确认配置并创建房间');
   await host.waitFor('房间已创建');
   const code = await host.evaluate(
@@ -247,7 +252,7 @@ async function passBadge(fromSeat, toSeat, picture) {
 
 const SCENARIOS = {
   async elected() {
-    await startGame('平民');
+    await startGame();
     await playNight();
     await host.screenshot('01-host-sign-up-390.png');
     await players[0].waitFor('竞选警长 · 已选');
@@ -283,7 +288,7 @@ const SCENARIOS = {
   },
 
   async tie() {
-    await startGame('平民');
+    await startGame();
     await playNight();
     await signUp([2, 3, 4]);
     await players[2].click('退水', '.vote-card');
@@ -317,8 +322,44 @@ const SCENARIOS = {
     );
   },
 
+  async full() {
+    await startGame();
+    await playNight();
+    await signUp([2, 3, 4, 5, 6, 7]);
+    await expectLine('每个人都上过警，请照常依次发言', '没有人能投票');
+    await players[1].click('退水', '.vote-card');
+    await players[1].click('确认退水', '.role-dialog');
+    await players[0].waitFor('已退水：3 号');
+    await players[0].screenshot('13-player-full-sign-up-375.png');
+    await host.waitFor('竞选情况');
+    await sleep(1700);
+    await host.screenshot('14-host-full-sign-up-390.png');
+    await host.click('发言结束，宣布没有警长');
+    await expectLine('每个人都上过警，没有人能投票，本局没有警长');
+    await host.click('念完了，结束竞选');
+    await host.click('天亮，公布结果');
+    await players[0].waitFor('昨夜是平安夜');
+    assert(
+      players.every(
+        (player) => !receivedBy(player.name).includes('"purpose":"sheriff"'),
+      ),
+      'no vote was ever opened',
+    );
+  },
+
+  async skip() {
+    await startGame([], { 'full-sign-up': 'skip' });
+    await playNight();
+    await signUp([2, 3, 4, 5, 6, 7]);
+    await expectLine('每个人都上过警，没有人能投票，本局没有警长');
+    await players[0].waitFor('警长竞选结果');
+    await host.click('念完了，结束竞选');
+    await host.click('天亮，公布结果');
+    await expectLine('现在公布死讯', '昨夜是平安夜');
+  },
+
   async blast() {
-    await startGame('普狼', '狼王', '禁言长老');
+    await startGame(['普狼', '狼王', '禁言长老']);
     const wolf = await seatOf('普狼');
     const king = await seatOf('狼王');
     const elder = await seatOf('禁言长老');
@@ -413,7 +454,7 @@ const SCENARIOS = {
   },
 
   async badge() {
-    await startGame('普狼');
+    await startGame(['普狼']);
     const hasAttack = await playNight({ attack: 3 });
     if (!hasAttack) return false;
     await signUp([3]);
@@ -431,7 +472,7 @@ const SCENARIOS = {
   },
 
   async bomb() {
-    await startGame('炸弹人');
+    await startGame(['炸弹人']);
     const bomb = await seatOf('炸弹人');
     if (!bomb) return false;
     await playNight();
