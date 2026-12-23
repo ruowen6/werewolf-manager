@@ -20,7 +20,7 @@ import { tallyVotes } from './voting';
 
 export type Candidacy = 'none' | 'standing' | 'withdrawn';
 
-/** Two blasts within one election take the badge out of the game. */
+/** Two players who blow up in one election take the badge out of the game. */
 const BLASTS_THAT_LOSE_THE_BADGE = 2;
 
 function requireElection(game: DualGame): Election {
@@ -42,10 +42,16 @@ function toStep(
   return withElection(game, { ...patch, step, isResumed: false });
 }
 
-/** Everybody who may stand. The host never becomes sheriff. */
+/**
+ * Everybody who may stand. The host never becomes sheriff, and whoever blew up
+ * is out of this election.
+ */
 export function getElectionSeats(game: DualGame): number[] {
   return getSeats(game).filter(
-    (seat) => seat !== HOST_SEAT && getActiveCard(game, seat) !== null,
+    (seat) =>
+      seat !== HOST_SEAT &&
+      getActiveCard(game, seat) !== null &&
+      !game.election?.blastedSeats.includes(seat),
   );
 }
 
@@ -63,16 +69,16 @@ export function getCandidates(game: DualGame): number[] {
 
 /**
  * First only those who never stood, so neither candidates nor whoever has
- * withdrawn. In a run-off everybody except the candidates. Never the host.
+ * withdrawn. In a run-off everybody except the candidates. Never the host, nor
+ * anybody who blew up in this election.
  */
 export function getElectionVoters(game: DualGame): number[] {
   const { election } = game;
   if (!election) return [];
   const candidates = getCandidates(game);
-  return getSeats(game).filter((seat) => {
+  return getElectionSeats(game).filter((seat) => {
     const card = getActiveCard(game, seat);
     return (
-      seat !== HOST_SEAT &&
       card !== null &&
       !game.revealedIdiotKeys.includes(card.key) &&
       (election.stage === 'pk'
@@ -309,11 +315,13 @@ export function getPointOptions(game: DualGame, seat: number): SeatOption[] {
  * While candidates or, by day, everybody speaks, and never once a vote has been
  * opened. The sign-up has no button of its own, to keep it simple: a wolf that
  * wants to blow up right away can do so as soon as the first speech begins.
+ * Nobody can do it twice within one election.
  */
 export function maySelfDestruct(game: DualGame, seat: number): boolean {
   const isOpen =
     game.stage === 'election'
-      ? game.election?.step === 'speeches'
+      ? game.election?.step === 'speeches' &&
+        !game.election.blastedSeats.includes(seat)
       : game.stage === 'day' && game.dayStep === 'speeches';
   const card = getActiveCard(game, seat);
   return (
@@ -342,9 +350,9 @@ export function selfDestruct(
   );
   if (pointedSeat !== null && !isOpen) throw new RoomError('INVALID_ACTION');
   const { election } = game;
-  const blastCount = (election?.blastCount ?? 0) + 1;
+  const blastedSeats = [...(election?.blastedSeats ?? []), seat];
   const isBadgeLost =
-    election !== null && blastCount >= BLASTS_THAT_LOSE_THE_BADGE;
+    election !== null && blastedSeats.length >= BLASTS_THAT_LOSE_THE_BADGE;
   const news: PublicNews[] = [{ type: 'blast', seat }];
   if (isBadgeLost) news.push({ type: 'sheriff', seat: null });
 
@@ -352,17 +360,7 @@ export function selfDestruct(
     {
       ...game,
       election:
-        election === null || isBadgeLost
-          ? null
-          : {
-              ...election,
-              blastCount,
-              withdrawnSeats:
-                election.signUps[seat] === true &&
-                !election.withdrawnSeats.includes(seat)
-                  ? [...election.withdrawnSeats, seat]
-                  : election.withdrawnSeats,
-            },
+        election === null || isBadgeLost ? null : { ...election, blastedSeats },
       pointedAttack:
         pointedSeat === null ? null : { bySeat: seat, targetSeat: pointedSeat },
       news: [...game.news, ...news],

@@ -96,12 +96,14 @@ export interface PlayerElectionView {
   /** Empty during the sign-up: until then only the number of answers shows. */
   candidates: readonly number[];
   withdrawnSeats: readonly number[];
+  /** Who blew up in this election and has no part in it any more. */
+  blastedSeats: readonly number[];
   answeredCount: number;
   answerCount: number;
   canSignUp: boolean;
   ownAnswer: boolean | null;
   canWithdraw: boolean;
-  /** False once the sign-up has closed with everybody standing. */
+  /** False once the sign-up has closed and nobody is left who may vote. */
   canAnybodyVote: boolean;
 }
 

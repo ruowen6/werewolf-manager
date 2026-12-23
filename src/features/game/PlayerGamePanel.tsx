@@ -359,6 +359,11 @@ function VoteCard({ game, onCommand }: PlayerGamePanelProps) {
       {isExile && game.sheriffSeat !== null ? (
         <p>警长 {game.sheriffSeat} 号的票算 1.5 票。</p>
       ) : null}
+      {!isExile && game.election && game.election.blastedSeats.length > 0 ? (
+        <p>
+          {formatSeats(game.election.blastedSeats)}在竞选中自爆，不能投警长票。
+        </p>
+      ) : null}
       {vote.canVote ? (
         <VoteForm
           key={`${vote.id}:${vote.ownTarget}`}
@@ -452,8 +457,11 @@ function ElectionCard({ game, onCommand }: PlayerGamePanelProps) {
             {election.withdrawnSeats.length > 0
               ? `已退水：${formatSeats(election.withdrawnSeats)}。`
               : ''}
+            {election.blastedSeats.length > 0
+              ? `已自爆：${formatSeats(election.blastedSeats)}。`
+              : ''}
             {election.step === 'speeches' && !election.canAnybodyVote
-              ? '每个人都上过警，没有人能投票。退水到只剩一人就自动当选，否则本局没有警长。'
+              ? `${election.blastedSeats.length === 0 ? '每个人都上过警，' : ''}没有人能投票。退水到只剩一人就自动当选，否则本局没有警长。`
               : ''}
           </p>
           {election.canWithdraw ? (

@@ -36,6 +36,7 @@ import {
 import {
   advanceNight,
   createGame,
+  getActiveCard,
   getCard,
   getCurrentStepId,
   getSheriffSeat,
@@ -616,11 +617,11 @@ describe('自爆', () => {
       stage: 'election',
       election: { step: 'speeches', isResumed: true },
     });
-    // The one who blew up counts as withdrawn, although another card is awake.
+    // The one who blew up is out of it, although another card is awake.
     expect(getCandidates(resumed)).toEqual([3, 4]);
     expect(getElectionVoters(go(resumed))).toEqual([5, 6, 7]);
     const pk = go(elect(resumed, { 5: 4, 6: 3 }));
-    expect(getElectionVoters(go(pk))).toContain(2);
+    expect(getElectionVoters(go(pk))).toEqual([5, 6, 7]);
   });
 
   it('PK 台上的人自爆后只剩一人，继续竞选时自动当选', () => {
@@ -645,7 +646,8 @@ describe('自爆', () => {
 
     const voting = go(resumed);
     expect(voting.election?.step).toBe('vote');
-    expect(getElectionVoters(voting)).toEqual([2, 5, 6, 7]);
+    expect(getElectionVoters(voting)).toEqual([5, 6, 7]);
+    expectCode(() => castElectionBallot(voting, 2, 3), 'NOT_YOUR_TURN');
     expectCode(() => castElectionBallot(voting, 5, 2), 'INVALID_ACTION');
     expect(go(elect(voting, { 5: 3, 6: 3, 7: 4 })).sheriffKey).toBe('3:upper');
     expect(go(elect(voting, { 5: 3, 7: 4 })).sheriffKey).toBeNull();
@@ -660,7 +662,66 @@ describe('自爆', () => {
       ...game,
       election: election && { ...election, pkSeats: [2, 3, 4, 5] },
     };
-    expect(getCandidates(endNight(close(blast(pk))))).toEqual([3, 4, 5]);
+    const resumed = endNight(close(blast(pk)));
+    expect(getCandidates(resumed)).toEqual([3, 4, 5]);
+    expect(getElectionVoters(go(resumed))).toEqual([6, 7]);
+  });
+
+  describe('竞选中自爆的人，回到竞选后', () => {
+    /** Seat 2 blew up without standing, and its lower card is a wolf too. */
+    const resumed = () =>
+      endNight(
+        close(
+          blast({
+            ...standing([3, 4, 5]),
+            cards: standing([]).cards.map((card) =>
+              card.key === '2:lower' ? { ...card, roleId: 'wolf' } : card,
+            ),
+          }),
+        ),
+      );
+
+    it('没有上过警，首轮和 PK 也都不能投票；退水的人 PK 时照常恢复', () => {
+      const speeches = withdraw(resumed(), 5);
+      expect(getElectionVoters(go(speeches))).toEqual([6, 7]);
+      const pk = go(go(elect(speeches, { 6: 3, 7: 4 })));
+      expect(getElectionVoters(pk)).toEqual([5, 6, 7]);
+      expectCode(() => castElectionBallot(pk, 2, 3), 'NOT_YOUR_TURN');
+    });
+
+    it('不能再上警，也不能第二次自爆', () => {
+      const speeches = resumed();
+      expect(getActiveCard(speeches, 2)?.roleId).toBe('wolf');
+      expect(getElectionSeats(speeches)).toEqual([3, 4, 5, 6, 7]);
+      expectCode(() => setCandidacy(speeches, 2, 'standing'), 'INVALID_ACTION');
+      expect(maySelfDestruct(speeches, 2)).toBe(false);
+      expectCode(() => blast(speeches), 'NOT_YOUR_TURN');
+    });
+
+    it('夜里下牌照常行动；竞选结束后可以投放逐票，也可以在白天自爆', () => {
+      const night = close(blast(standing([3])));
+      expect(getStepActors(night, 'seer').map((card) => card.key)).toEqual([
+        '2:lower',
+      ]);
+
+      const wolfBelow = go(withdraw(withdraw(resumed(), 4), 5));
+      const speeches = next(close(next(close(wolfBelow))));
+      expect(speeches).toMatchObject({
+        dayStep: 'speeches',
+        sheriffKey: '3:upper',
+      });
+      expect(maySelfDestruct(speeches, 2)).toBe(true);
+      expect(getVoters(next(speeches))).toContain(2);
+    });
+
+    it('除了她以外没有人能投票时，没有警长', () => {
+      const night = close(blast(standing([3, 4, 5, 6, 7])));
+      const speeches = endNight(night);
+      expect(canAnybodyVote(speeches)).toBe(false);
+      const announced = go(speeches);
+      expect(announced.election?.step).toBe('vote-result');
+      expect(go(announced).sheriffKey).toBeNull();
+    });
   });
 
   it('首夜和次夜的死讯分开公布', () => {
@@ -933,7 +994,7 @@ describe('自爆', () => {
     }
   });
 
-  it('同一次竞选里自爆两次，警徽流失', () => {
+  it('同一次竞选里两个不同的人自爆，警徽流失', () => {
     const night = close(blast(standing([3, 4], attack(6))));
     const resumed = correctCard(endNight(night), RULES, '7:upper', {
       roleId: 'wolf',

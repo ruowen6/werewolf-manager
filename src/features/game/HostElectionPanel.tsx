@@ -22,7 +22,7 @@ const NO_VOTERS_LINE =
   '没有人能投票：退水到只剩一人就自动当选，否则本局没有警长。';
 
 export function getElectionLine(election: HostElection): string {
-  const { step, stage, candidates, voters, isResumed } = election;
+  const { step, stage, candidates, voters, blastedSeats, isResumed } = election;
   const lead = isResumed
     ? '天亮了，死讯稍后公布。继续警长竞选。'
     : step === 'sign-up'
@@ -49,10 +49,11 @@ export function getElectionLine(election: HostElection): string {
         : `上警的是 ${formatSeats(candidates)}，请依次发言。投票开始前可以退水。`;
     case 'vote':
       return stage === 'pk'
-        ? '开始 PK 投票。除了 PK 台上的玩家，其他人都可以在手机上投票。'
-        : '开始投票选警长。没有上过警的玩家请在手机上投票，退水的玩家这一轮不能投。';
+        ? `开始 PK 投票。除了 PK 台上的玩家${blastedSeats.length > 0 ? `和自爆的 ${formatSeats(blastedSeats)}` : ''}，其他人都可以在手机上投票。`
+        : `开始投票选警长。没有上过警的玩家请在手机上投票，退水的玩家这一轮不能投。${blastedSeats.length > 0 ? `自爆的 ${formatSeats(blastedSeats)}不能投。` : ''}`;
     case 'vote-result':
-      return election.record ? formatElectionVote(election.record) : '';
+      if (!election.record) return '';
+      return `${voters.length === 0 && blastedSeats.length === 0 ? '每个人都上过警，' : ''}${formatElectionVote(election.record)}`;
   }
 }
 

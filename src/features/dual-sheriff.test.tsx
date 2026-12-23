@@ -467,6 +467,41 @@ describe('警长竞选：玩家端', () => {
     ).not.toHaveTextContent('指刀');
   });
 
+  it('竞选中自爆的人，回到竞选后不能投票，上帝也不能代投', async () => {
+    const { host, wolf, playerAt } = await startElection();
+    const [first, second] = [2, 3, 4, 5, 6, 7].filter((seat) => seat !== wolf);
+    // The wolf has not stood, so before the blast it had a vote.
+    await stand(host, [first as number, second as number]);
+    await runAsHost(host, {
+      type: 'setSelfDestruct',
+      seat: wolf,
+      pointedSeat: null,
+    });
+    await runAsHost(host, { type: 'closeSettlement' });
+    await endNight(host, null);
+    renderRoute('/join', playerAt(wolf));
+    expect(
+      await screen.findByText(
+        `正在竞选的是 ${first} 号、${second} 号。已自爆：${wolf} 号。`,
+      ),
+    ).toBeVisible();
+    await goOn(host, 'speeches');
+    expect(await findLine('警长投票 · 已投 0/3')).toBeVisible();
+    expect(
+      screen.getByText(`${wolf} 号在竞选中自爆，不能投警长票。`),
+    ).toBeVisible();
+    expect(screen.getByText('你不能参加这次投票。')).toBeVisible();
+    cleanup();
+
+    renderRoute('/host', host);
+    expect(
+      await findLine(new RegExp(`自爆的 ${wolf} 号不能投。$`)),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('combobox', { name: new RegExp(`^${wolf} 号`) }),
+    ).not.toBeInTheDocument();
+  });
+
   it('死去的警长在自己的手机上移交警徽', async () => {
     const { host, playerAt } = await startElection(() => 3);
     await stand(host, [3]);

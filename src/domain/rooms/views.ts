@@ -366,6 +366,7 @@ function toPlayerElection(
     stage: election.stage,
     candidates: isSignUp ? [] : candidates,
     withdrawnSeats: election.withdrawnSeats,
+    blastedSeats: election.blastedSeats,
     answeredCount: seats.filter((other) => other in election.signUps).length,
     answerCount: seats.length,
     canSignUp: isSignUp && seats.includes(seat),

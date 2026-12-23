@@ -98,7 +98,11 @@ export interface Election {
   pkSeats: readonly number[];
   ballots: Readonly<Record<number, number | null>>;
   record: VoteRecord | null;
-  blastCount: number;
+  /**
+   * Who blew up in this election. The next card of such a seat plays the nights
+   * as usual, but for the election it does not count as awake.
+   */
+  blastedSeats: readonly number[];
   /** Goes on where a wolf has interrupted it, until the next step. */
   isResumed: boolean;
 }
@@ -1052,7 +1056,7 @@ const NEW_ELECTION: Election = {
   pkSeats: [],
   ballots: {},
   record: null,
-  blastCount: 0,
+  blastedSeats: [],
   isResumed: false,
 };
 
