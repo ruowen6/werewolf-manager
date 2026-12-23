@@ -1,6 +1,6 @@
 import type { DualBoardConfiguration } from '../rooms/board';
 import { RoomError } from '../rooms/errors';
-import { DAWN_ORDER_FIELD } from './first-board';
+import { DAWN_ORDER_FIELD, HELD_SILENCE_FIELD } from './first-board';
 import {
   createDetector,
   getActiveCard,
@@ -270,8 +270,12 @@ function finishWindow(
           type: 'night',
           round: night.round,
           deadSeats: toSeats(game, deadKeys),
-          // It silences the next day only, which may be over by now.
-          silencedSeat: night.round === game.round ? night.silencedSeat : null,
+          // A blast during the election may have ended the day it was meant for.
+          silencedSeat:
+            night.round === game.round ||
+            board.ruleSelections[HELD_SILENCE_FIELD] !== 'void'
+              ? night.silencedSeat
+              : null,
         },
         ...badgeNews,
       ]),
@@ -444,11 +448,12 @@ export function getVoteCandidates(game: DualGame): number[] {
   );
 }
 
-/** Not the seats in a run-off, and no idiot who has shown the card. */
+/** Not the host, the seats in a run-off, or an idiot who has shown the card. */
 export function getVoters(game: DualGame): number[] {
   return getSeats(game).filter((seat) => {
     const card = getActiveCard(game, seat);
     return (
+      seat !== HOST_SEAT &&
       card !== null &&
       !game.revealedIdiotKeys.includes(card.key) &&
       !(game.vote?.stage === 'pk' && game.vote.pkSeats.includes(seat))

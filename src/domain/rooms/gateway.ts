@@ -12,6 +12,7 @@ import type {
   ElectionStep,
   GameLogEntry,
   NightAction,
+  PointedAttack,
   PublicNews,
   ResourceId,
   SeatOption,
@@ -118,7 +119,8 @@ export interface PlayerGameView {
   sheriffSeat: number | null;
   outcome: Outcome | null;
   turn: 'none' | 'open' | 'done';
-  canSelfDestruct: boolean;
+  /** Only for a player who may blow up now, with whom they may point at. */
+  selfDestruct: { seats: readonly SeatOption[] } | null;
 }
 
 export interface PlayerRoomView {
@@ -224,6 +226,8 @@ export interface NightTurn {
   /** Seats of the other wolves that are awake. */
   teammates: readonly number[];
   wolfProposal: WolfProposal | null;
+  /** For whoever chooses the attack tonight, and for nobody else. */
+  pointedAttack: PointedAttack | null;
   inspection: InspectionResult | null;
 }
 
@@ -286,8 +290,9 @@ export interface HostGameView {
   badge: { key: string; seats: readonly SeatOption[] } | null;
   /** Names the latest vote, for the sheriff or for an exile. */
   voteId: number;
-  /** Whose card may blow up right now. */
-  selfDestructSeats: readonly number[];
+  /** Who may blow up right now, and whom they may point at. */
+  selfDestructs: readonly { seat: number; seats: readonly SeatOption[] }[];
+  pointedAttack: PointedAttack | null;
   shooter: { key: string; seats: readonly SeatOption[] } | null;
   vote:
     | (DayVote & {
@@ -343,8 +348,8 @@ export type HostCommand =
   | { type: 'setPrince'; isUsed: boolean }
   | { type: 'setIdiot'; isRevealed: boolean }
   /**
-   * Votes with the host's own card, or for somebody else. `expected` is what
-   * the page showed for this seat: null when it had not voted yet.
+   * Votes for a player; the host has no vote. `expected` is what the page
+   * showed for this seat: null when it had not voted yet.
    */
   | {
       type: 'setBallot';
@@ -361,7 +366,7 @@ export type HostCommand =
       expected: Candidacy | null;
     }
   | { type: 'setBadge'; targetSeat: number | null }
-  | { type: 'setSelfDestruct'; seat: number }
+  | { type: 'setSelfDestruct'; seat: number; pointedSeat: number | null }
   | { type: 'correctSheriff'; seat: number | null }
   | {
       type: 'correctCard';
@@ -387,7 +392,7 @@ export type PlayerCommand =
   | { type: 'answerSignUp'; isStanding: boolean }
   | { type: 'withdrawFromElection' }
   | { type: 'submitBadge'; targetSeat: number | null }
-  | { type: 'selfDestruct' };
+  | { type: 'selfDestruct'; pointedSeat: number | null };
 
 export interface IdempotentOptions {
   /** Defaults to a fresh key per call; retries of one call reuse its key. */

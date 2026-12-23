@@ -23,6 +23,7 @@ import {
   BadgeForm,
   IDIOT_TEXT,
   PRINCE_TEXT,
+  SelfDestructForm,
   ShotForm,
   SkillChoice,
   VoteForm,
@@ -123,18 +124,26 @@ function TurnContent({
   switch (turn.kind) {
     case 'night':
       return (
-        <NightTurnContent
-          turn={turn}
-          names={names}
-          isBusy={isBusy}
-          onSubmit={(action) =>
-            onCommand({
-              type: 'submitNightAction',
-              stepId: turn.stepId,
-              action,
-            })
-          }
-        />
+        <>
+          {turn.pointedAttack ? (
+            <p className="night-form__info pointed-attack">
+              {turn.pointedAttack.bySeat} 号自爆时指刀{' '}
+              {turn.pointedAttack.targetSeat} 号。只在今晚显示，刀谁由你们决定。
+            </p>
+          ) : null}
+          <NightTurnContent
+            turn={turn}
+            names={names}
+            isBusy={isBusy}
+            onSubmit={(action) =>
+              onCommand({
+                type: 'submitNightAction',
+                stepId: turn.stepId,
+                action,
+              })
+            }
+          />
+        </>
       );
     case 'shot':
       return (
@@ -477,22 +486,25 @@ function ElectionCard({ game, onCommand }: PlayerGamePanelProps) {
 /** Looks the same on every phone; only what is inside differs. */
 function PrivateActions({ game, onCommand }: PlayerGamePanelProps) {
   const { isBusy, message, submit } = useCommand(onCommand);
-  const [isConfirming, setIsConfirming] = useState(false);
+  const names = new Map(
+    game.seats.map(({ seatNumber, nickname }) => [seatNumber, nickname]),
+  );
 
   return (
-    <details className="game-panel private-actions">
+    <details className="game-panel game-tone private-actions">
       <summary>私密操作（只有你能看）</summary>
-      {game.canSelfDestruct ? (
+      {game.selfDestruct ? (
         <>
           <p>你现在生效的牌可以自爆。自爆后只死这一张牌，马上入夜。</p>
-          <button
-            className="secondary-button full-width"
-            type="button"
-            disabled={isBusy}
-            onClick={() => setIsConfirming(true)}
-          >
-            自爆
-          </button>
+          <SelfDestructForm
+            title="确认自爆？"
+            seats={game.selfDestruct.seats}
+            names={names}
+            isBusy={isBusy}
+            onSubmit={(pointedSeat) =>
+              void submit({ type: 'selfDestruct', pointedSeat })
+            }
+          />
         </>
       ) : (
         <p>
@@ -500,19 +512,6 @@ function PrivateActions({ game, onCommand }: PlayerGamePanelProps) {
         </p>
       )}
       {message}
-      {isConfirming && game.canSelfDestruct ? (
-        <ConfirmDialog
-          title="确认自爆？"
-          confirmLabel="确认自爆"
-          onCancel={() => setIsConfirming(false)}
-          onConfirm={() => {
-            setIsConfirming(false);
-            void submit({ type: 'selfDestruct' });
-          }}
-        >
-          所有人都会看到是你自爆，这张牌立刻死亡。
-        </ConfirmDialog>
-      ) : null}
     </details>
   );
 }

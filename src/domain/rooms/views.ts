@@ -18,6 +18,7 @@ import {
   getCandidates,
   getElectionSeats,
   getElectionVoters,
+  getPointOptions,
   maySelfDestruct,
 } from '../dual/election';
 import {
@@ -443,7 +444,9 @@ function toPlayerGameView(
     sheriffSeat: game.sheriffKey ? getCard(game, game.sheriffKey).seat : null,
     outcome: game.outcome,
     turn: getTurnState(game, board, seat),
-    canSelfDestruct: maySelfDestruct(game, seat),
+    selfDestruct: maySelfDestruct(game, seat)
+      ? { seats: getPointOptions(game, seat) }
+      : null,
   };
 }
 
@@ -507,12 +510,15 @@ export function toPlayerTurn(
   if (!stepId) return null;
   const action = game.actions[stepId]?.action ?? null;
   const isWolfTeam = stepId === 'wolf-team';
+  const panel = getStepPanel(game, board, stepId);
+  // A hidden wolf without the knife must not learn it.
+  const choosesAttack = panel.kind === 'target' && panel.purpose === 'attack';
   return {
     kind: 'night',
     stepId,
     actorName: getNightStep(stepId).actorName,
     cardName,
-    panel: getStepPanel(game, board, stepId),
+    panel,
     action,
     teammates: isWolfTeam
       ? getStepActors(game, stepId)
@@ -520,6 +526,7 @@ export function toPlayerTurn(
           .filter((other) => other !== seat)
       : [],
     wolfProposal: isWolfTeam ? game.wolfProposal : null,
+    pointedAttack: choosesAttack ? game.pointedAttack : null,
     inspection: stepId === 'seer' ? toInspection(game, board, action) : null,
   };
 }
@@ -607,9 +614,10 @@ export function toHostGameView(room: RoomState): HostGameView {
         ? { key: game.sheriffKey, seats: getBadgeOptions(game, board) }
         : null,
     voteId: game.voteNumber,
-    selfDestructSeats: getSeats(game).filter((seat) =>
-      maySelfDestruct(game, seat),
-    ),
+    selfDestructs: getSeats(game)
+      .filter((seat) => maySelfDestruct(game, seat))
+      .map((seat) => ({ seat, seats: getPointOptions(game, seat) })),
+    pointedAttack: game.pointedAttack,
     shooter:
       game.stage === 'shooting' && game.shooterKey
         ? { key: game.shooterKey, seats: getShotOptions(game) }

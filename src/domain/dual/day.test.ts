@@ -111,13 +111,13 @@ function expectCode(action: () => unknown, code: RoomErrorCode) {
 
 describe('投票', () => {
   it('每人一票，可以投自己；票数最多的人被放逐，只死一张牌', () => {
-    const counted = vote(gameAt('vote'), { 1: 2, 2: 2, 3: 5 });
+    const counted = vote(gameAt('vote'), { 2: 2, 3: 5, 4: 2 });
     expect(counted.vote?.record).toMatchObject({
       outcome: 'single',
       leadingSeats: [2],
-      abstainedSeats: [4, 5, 6, 7],
+      abstainedSeats: [5, 6, 7],
       totals: [
-        { seat: 2, votes: 2, voterSeats: [1, 2] },
+        { seat: 2, votes: 2, voterSeats: [2, 4] },
         { seat: 5, votes: 1, voterSeats: [3] },
       ],
     });
@@ -133,12 +133,12 @@ describe('投票', () => {
     const changed = castBallot(castBallot(gameAt('vote'), 2, 3), 2, 4);
     expect(changed.vote?.ballots).toEqual({ 2: 4 });
     expectCode(() => next(changed), 'ACTION_MISSING');
-    expect(next(changed, true).vote?.record?.abstainedSeats).toHaveLength(6);
+    expect(next(changed, true).vote?.record?.abstainedSeats).toHaveLength(5);
   });
 
   it('乌鸦的诅咒多算一票，没有人投也算', () => {
     const cursed = gameAt('vote', { cursedSeat: 6 });
-    const tie = vote(cursed, { 1: 2 });
+    const tie = vote(cursed, { 3: 2 });
     expect(tie.vote?.record).toMatchObject({
       outcome: 'tie',
       leadingSeats: [2, 6],
@@ -156,16 +156,28 @@ describe('投票', () => {
   });
 
   it('首次平票进入 PK：只能投 PK 台，台上的人不能投；再平票则无人放逐', () => {
-    const pk = next(vote(gameAt('vote'), { 1: 2, 4: 3 }), true);
+    const pk = next(vote(gameAt('vote'), { 4: 3, 5: 2 }), true);
     expect(pk.vote).toMatchObject({ stage: 'pk', pkSeats: [2, 3] });
     expect(getVoteCandidates(pk)).toEqual([2, 3]);
-    expect(getVoters(pk)).toEqual([1, 4, 5, 6, 7]);
+    expect(getVoters(pk)).toEqual([4, 5, 6, 7]);
     expectCode(() => castBallot(pk, 2, 3), 'NOT_YOUR_TURN');
-    expectCode(() => castBallot(pk, 1, 4), 'INVALID_ACTION');
+    expectCode(() => castBallot(pk, 5, 4), 'INVALID_ACTION');
 
-    const evening = next(vote(pk, { 1: 2, 4: 3 }), true);
+    const evening = next(vote(pk, { 4: 3, 5: 2 }), true);
     expect(evening.dayStep).toBe('evening');
     expect(evening.news.at(-1)).toEqual({ type: 'no-exile' });
+  });
+
+  it('上帝不能投票，PK 也不能，但仍然可以被投票放逐', () => {
+    const voting = gameAt('vote');
+    expect(getVoters(voting)).toEqual([2, 3, 4, 5, 6, 7]);
+    expectCode(() => castBallot(voting, 1, 2), 'NOT_YOUR_TURN');
+    const pk = next(vote(voting, { 4: 3, 5: 2 }), true);
+    expectCode(() => castBallot(pk, 1, 2), 'NOT_YOUR_TURN');
+
+    const counted = vote(voting, { 4: 1, 5: 1 });
+    expect(counted.vote?.record?.abstainedSeats).not.toContain(1);
+    expect(deadKeys(next(counted, true))).toEqual(['1:god']);
   });
 
   it('完全出局的人不能投票，也不能被投', () => {
@@ -197,10 +209,10 @@ describe('定序王子', () => {
   });
 
   it('首次投票平票时也可以发动；PK 之后不再询问', () => {
-    const tie = vote(gameAt('vote'), { 1: 2, 4: 3 });
+    const tie = vote(gameAt('vote'), { 4: 3, 5: 2 });
     expect(tie.prince.offer).toBe('open');
     const pk = next(decidePrince(tie, false));
-    expect(vote(pk, { 1: 2 }).prince.offer).toBeNull();
+    expect(vote(pk, { 5: 2 }).prince.offer).toBeNull();
   });
 
   it('没有生效的定序王子时不询问', () => {
@@ -212,7 +224,7 @@ describe('定序王子', () => {
 });
 
 describe('白痴', () => {
-  const exiled = () => next(vote(gameAt('vote'), { 1: 7, 2: 7 }), true);
+  const exiled = () => next(vote(gameAt('vote'), { 2: 7, 3: 7 }), true);
 
   it('翻牌后免疫放逐，之后不能投票，但仍可被投', () => {
     const waiting = exiled();
@@ -237,7 +249,7 @@ describe('白痴', () => {
 
 describe('开枪', () => {
   it('被放逐的猎人可以带走一名玩家，也可以放弃', () => {
-    const shooting = next(vote(gameAt('vote'), { 1: 4 }), true);
+    const shooting = next(vote(gameAt('vote'), { 2: 4 }), true);
     expect(shooting).toMatchObject({
       stage: 'shooting',
       shooterKey: '4:upper',
@@ -261,7 +273,7 @@ describe('开枪', () => {
   });
 
   it('被枪打死的狼王可以继续开枪，但不能选正在死亡的牌', () => {
-    const shooting = next(vote(gameAt('vote'), { 1: 4 }), true);
+    const shooting = next(vote(gameAt('vote'), { 2: 4 }), true);
     const chain = shoot(shooting, 3);
     expect(chain).toMatchObject({
       stage: 'shooting',
@@ -294,7 +306,7 @@ describe('开枪', () => {
   });
 
   it('打中老流氓不会立刻死；白天放逐后打中，要到第二天发言结束', () => {
-    const shooting = next(vote(gameAt('vote'), { 1: 4 }), true);
+    const shooting = next(vote(gameAt('vote'), { 2: 4 }), true);
     const evening = close(shoot(shooting, 6));
     expect(statusOf(evening, '6:upper')).toBe('active');
     expect(evening.delayedDeaths).toEqual([
@@ -465,7 +477,7 @@ describe('炸弹人', () => {
 
 describe('守墓人', () => {
   it('夜里得知上一个白天被放逐的牌是好是坏', () => {
-    const evening = close(next(vote(gameAt('vote'), { 1: 2 }), true));
+    const evening = close(next(vote(gameAt('vote'), { 3: 2 }), true));
     const night = next(evening);
     expect(night).toMatchObject({ stage: 'night', round: 2 });
     expect(getStepPanel(night, TEST_DUAL_BOARD, 'gravedigger')).toEqual({
@@ -483,7 +495,7 @@ describe('白天的胜负与更正', () => {
       '4:upper': 'dead',
       '4:lower': 'dead',
     });
-    const candidate = next(vote(last, { 1: 3 }), true);
+    const candidate = next(vote(last, { 5: 3 }), true);
     expect(candidate).toMatchObject({
       stage: 'settling',
       decisiveWinner: 'good',

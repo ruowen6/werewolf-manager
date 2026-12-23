@@ -4,7 +4,6 @@ import type { HostGameView } from '../../domain/rooms/gateway';
 import { formatElectionVote, formatSeats } from './game-text';
 import {
   BallotTable,
-  OwnBallot,
   SelfDestructPanel,
   VoteActions,
   type HostDayPanelProps,
@@ -43,6 +42,9 @@ export function getElectionLine(election: HostElection): string {
         ? `${formatSeats(candidates)}在 PK 台上，请依次再发言一轮。`
         : `上警的是 ${formatSeats(candidates)}，请依次发言。投票开始前可以退水。`;
     case 'vote':
+      if (election.voters.length === 0) {
+        return '每个人都上过警，这一轮没有人能投票。';
+      }
       return stage === 'pk'
         ? '开始 PK 投票。除了 PK 台上的玩家，其他人都可以在手机上投票。'
         : '开始投票选警长。没有上过警的玩家请在手机上投票，退水的玩家这一轮不能投。';
@@ -134,7 +136,9 @@ function CandidateTable({
 function getContinueLabel(election: HostElection): string {
   const { step, candidates, record } = election;
   if (step === 'sign-up') return '上警结束，继续';
-  if (step === 'vote') return '全部投完，计票';
+  if (step === 'vote') {
+    return election.voters.length > 0 ? '全部投完，计票' : '念完了，继续';
+  }
   if (step === 'vote-result') {
     return record?.outcome === 'tie' && election.stage === 'first'
       ? '念完了，进入 PK'
@@ -161,16 +165,6 @@ export function HostElectionPanel(props: HostDayPanelProps) {
 
   return (
     <>
-      {step === 'vote' ? (
-        <OwnBallot
-          names={names}
-          isBusy={isBusy}
-          onCommand={onCommand}
-          vote={election}
-          voteId={game.voteId}
-          label="选择你支持的警长"
-        />
-      ) : null}
       <div className="game-actions">
         {step === 'sign-up' && missingAnswers > 0 ? (
           <>

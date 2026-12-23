@@ -2,6 +2,7 @@ import type { DualBoardConfiguration } from '../rooms/board';
 import { RoomError } from '../rooms/errors';
 import {
   getActiveCard,
+  getSeatOptions,
   getSeats,
   HOST_SEAT,
   openWindow,
@@ -11,6 +12,7 @@ import {
   type Election,
   type ElectionStep,
   type PublicNews,
+  type SeatOption,
 } from './game';
 import { getDualCard } from './hands';
 import { tallyVotes } from './voting';
@@ -60,7 +62,7 @@ export function getCandidates(game: DualGame): number[] {
 
 /**
  * First only those who never stood, so neither candidates nor whoever has
- * withdrawn. In a run-off everybody except the candidates.
+ * withdrawn. In a run-off everybody except the candidates. Never the host.
  */
 export function getElectionVoters(game: DualGame): number[] {
   const { election } = game;
@@ -69,6 +71,7 @@ export function getElectionVoters(game: DualGame): number[] {
   return getSeats(game).filter((seat) => {
     const card = getActiveCard(game, seat);
     return (
+      seat !== HOST_SEAT &&
       card !== null &&
       !game.revealedIdiotKeys.includes(card.key) &&
       (election.stage === 'pk'
@@ -271,6 +274,21 @@ export function continueElection(
   }
 }
 
+/**
+ * Whom a wolf may point at when it blows up: whoever the wolves can attack in
+ * the night that follows, so the wolf itself only if it has a card left.
+ */
+export function getPointOptions(game: DualGame, seat: number): SeatOption[] {
+  const hasCardLeft = game.cards.some(
+    (card) => card.seat === seat && card.status === 'dormant',
+  );
+  return getSeatOptions(game).map((option) =>
+    option.seat === seat && !hasCardLeft
+      ? { ...option, blockedBy: 'out' }
+      : option,
+  );
+}
+
 /** Only while others speak, and never once a vote has been opened. */
 export function maySelfDestruct(game: DualGame, seat: number): boolean {
   const isOpen =
@@ -286,17 +304,23 @@ export function maySelfDestruct(game: DualGame, seat: number): boolean {
 /**
  * Kills the active card only and ends the day. Nothing else of this day takes
  * place, so whoever would have died after the speeches lives until the next.
+ * Instead of last words the wolf may point at somebody for the coming night.
  */
 export function selfDestruct(
   game: DualGame,
   board: DualBoardConfiguration,
   seat: number,
+  pointedSeat: number | null,
 ): DualGame {
   const card = getActiveCard(game, seat);
   // The same answer for every reason: it must not say who could do this.
   if (!card || !maySelfDestruct(game, seat)) {
     throw new RoomError('NOT_YOUR_TURN');
   }
+  const isOpen = getPointOptions(game, seat).some(
+    (option) => option.seat === pointedSeat && option.blockedBy === null,
+  );
+  if (pointedSeat !== null && !isOpen) throw new RoomError('INVALID_ACTION');
   const { election } = game;
   const blastCount = (election?.blastCount ?? 0) + 1;
   const isBadgeLost =
@@ -319,10 +343,16 @@ export function selfDestruct(
                   ? [...election.withdrawnSeats, seat]
                   : election.withdrawnSeats,
             },
+      pointedAttack:
+        pointedSeat === null ? null : { bySeat: seat, targetSeat: pointedSeat },
       news: [...game.news, ...news],
-      log: isBadgeLost
-        ? [...game.log, { type: 'sheriff', round: game.round, seat: null }]
-        : game.log,
+      log: [
+        ...game.log,
+        { type: 'pointed', round: game.round, seat, targetSeat: pointedSeat },
+        ...(isBadgeLost
+          ? [{ type: 'sheriff' as const, round: game.round, seat: null }]
+          : []),
+      ],
     },
     board,
     'blast',

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 
 import {
   HOST_SEAT,
@@ -11,14 +11,13 @@ import type {
   HostGameCard,
   HostGameView,
 } from '../../domain/rooms/gateway';
-import { ConfirmDialog } from '../rooms/ConfirmDialog';
 import {
   BadgeForm,
   IDIOT_TEXT,
   PRINCE_TEXT,
+  SelfDestructForm,
   ShotForm,
   SkillChoice,
-  VoteForm,
 } from './DayForms';
 import { formatCard, formatNews, formatSeats, formatVote } from './game-text';
 
@@ -38,7 +37,16 @@ export function getDayLine(game: HostGameView): string {
   const types = news.map((item) => item.type);
   const nightIndex = types.lastIndexOf('night');
   const night = news[nightIndex];
-  const silenced = night?.type === 'night' ? night.silencedSeat : null;
+  // An interrupted election may have carried over an earlier night's silence.
+  const silencedSeats = [
+    ...new Set(
+      news.flatMap((item) =>
+        item.type === 'night' && item.silencedSeat !== null
+          ? [item.silencedSeat]
+          : [],
+      ),
+    ),
+  ].sort((first, second) => first - second);
   // The sheriff who died at night passes the badge on with that announcement.
   const dawnEnd = nightIndex + (types[nightIndex + 1] === 'badge' ? 2 : 1);
 
@@ -63,7 +71,7 @@ export function getDayLine(game: HostGameView): string {
       ].join('');
     }
     case 'speeches':
-      return `${readNews(news.slice(dawnEnd), round)}现在开始发言。${silenced === null ? '' : `${silenced} 号被禁言，只能用手势。`}`;
+      return `${readNews(news.slice(dawnEnd), round)}现在开始发言。${silencedSeats.length === 0 ? '' : `${formatSeats(silencedSeats)}被禁言，只能用手势。`}`;
     case 'vote': {
       if (game.vote?.stage === 'pk') {
         return `${formatSeats(game.vote.pkSeats)}平票，进入 PK 台，请依次发言。其他玩家请在手机上重新投票。`;
@@ -221,45 +229,6 @@ export function BallotTable({
   );
 }
 
-/** The host votes like everybody else, with seat 1. */
-export function OwnBallot({
-  vote,
-  voteId,
-  label,
-  names,
-  isBusy,
-  onCommand,
-}: Pick<HostDayPanelProps, 'names' | 'isBusy' | 'onCommand'> & {
-  vote: Ballots;
-  voteId: number;
-  label?: string;
-}) {
-  if (!vote.voters.includes(HOST_SEAT)) return null;
-  return (
-    <section className="game-panel" aria-label="你的投票">
-      <h3>你的投票</h3>
-      <VoteForm
-        key={`${voteId}:${vote.ballots[HOST_SEAT]}`}
-        label={label}
-        candidates={vote.candidates}
-        names={names}
-        hasVoted={HOST_SEAT in vote.ballots}
-        ownTarget={vote.ballots[HOST_SEAT] ?? null}
-        isBusy={isBusy}
-        onSubmit={(targetSeat) =>
-          onCommand({
-            type: 'setBallot',
-            voteId,
-            seat: HOST_SEAT,
-            targetSeat,
-            expected: getBallot(vote, HOST_SEAT),
-          })
-        }
-      />
-    </section>
-  );
-}
-
 export function VoteActions({
   missingCount,
   isBusy,
@@ -293,39 +262,28 @@ export function SelfDestructPanel({
   isBusy,
   onCommand,
 }: Pick<HostDayPanelProps, 'game' | 'names' | 'isBusy' | 'onCommand'>) {
-  const [seat, setSeat] = useState<number | null>(null);
-  if (game.selfDestructSeats.length === 0) return null;
+  if (game.selfDestructs.length === 0) return null;
 
   return (
     <details className="game-panel">
       <summary>可以自爆的牌（只有你看得到）</summary>
       <p>玩家在自己的手机上自爆。你自己的牌或演示玩家，在这里代为操作。</p>
-      <div className="game-actions">
-        {game.selfDestructSeats.map((candidate) => (
-          <button
-            key={candidate}
-            className="secondary-button"
-            type="button"
-            disabled={isBusy}
-            onClick={() => setSeat(candidate)}
-          >
-            {candidate} 号 {names.get(candidate)} 自爆
-          </button>
-        ))}
-      </div>
-      {seat === null ? null : (
-        <ConfirmDialog
-          title={`${seat} 号自爆？`}
-          confirmLabel="确认自爆"
-          onCancel={() => setSeat(null)}
-          onConfirm={() => {
-            setSeat(null);
-            onCommand({ type: 'setSelfDestruct', seat });
-          }}
-        >
-          当前这张牌立刻死亡，所有人都会知道，然后马上入夜。
-        </ConfirmDialog>
-      )}
+      {game.selfDestructs.map(({ seat, seats }) => (
+        <section key={seat} aria-label={`${seat} 号自爆`}>
+          <h3>
+            {seat} 号 {names.get(seat)}
+          </h3>
+          <SelfDestructForm
+            title={`${seat} 号自爆？`}
+            seats={seats}
+            names={names}
+            isBusy={isBusy}
+            onSubmit={(pointedSeat) =>
+              onCommand({ type: 'setSelfDestruct', seat, pointedSeat })
+            }
+          />
+        </section>
+      ))}
     </details>
   );
 }
@@ -409,10 +367,6 @@ export function HostDayPanel(props: HostDayPanelProps) {
             <li key={note}>{note}</li>
           ))}
         </ul>
-      ) : null}
-
-      {dayStep === 'vote' && vote ? (
-        <OwnBallot {...props} vote={vote} voteId={game.voteId} />
       ) : null}
 
       {waitsForPrince && showsData ? (

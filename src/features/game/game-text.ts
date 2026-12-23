@@ -327,6 +327,10 @@ export function formatLogEntry(
       return entry.toKey
         ? `${label(entry.key)}把警徽移交给${label(entry.toKey)}`
         : `${label(entry.key)}撕毁警徽`;
+    case 'pointed':
+      return entry.targetSeat === null
+        ? `${entry.seat} 号自爆，没有指刀`
+        : `${entry.seat} 号自爆，指刀 ${entry.targetSeat} 号`;
     case 'sheriff-corrected':
       return entry.seat === null
         ? '上帝更正：本局没有警长'

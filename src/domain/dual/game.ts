@@ -2,6 +2,7 @@ import type { DualBoardConfiguration } from '../rooms/board';
 import { RoomError } from '../rooms/errors';
 import {
   BOMB_SKILLS_FIELD,
+  HELD_POISON_GUN_FIELD,
   SEER_RESULT_FIELD,
   SHERIFF_FIELD,
   WITCH_BOTH_POTIONS_FIELD,
@@ -112,6 +113,15 @@ export interface HeldNight {
   silencedSeat: number | null;
 }
 
+/**
+ * Whom a wolf that blew up suggests for the coming night, in place of last
+ * words. Only the wolves who choose the attack may see it, and it binds nobody.
+ */
+export interface PointedAttack {
+  bySeat: number;
+  targetSeat: number;
+}
+
 /** What everybody may know. Nothing here names a card or a cause. */
 export type PublicNews =
   | {
@@ -168,6 +178,12 @@ export type GameLogEntry =
   | { type: 'election-vote'; round: number; record: VoteRecord }
   | { type: 'sheriff'; round: number; seat: number | null }
   | { type: 'badge'; round: number; key: string; toKey: string | null }
+  | {
+      type: 'pointed';
+      round: number;
+      seat: number;
+      targetSeat: number | null;
+    }
   | { type: 'sheriff-corrected'; round: number; seat: number | null }
   | {
       type: 'corrected';
@@ -198,6 +214,8 @@ export interface DualGame {
   heldNights: readonly HeldNight[];
   /** Null before the first night has ended and once it is over. */
   election: Election | null;
+  /** From a blast until the end of the night that it starts. */
+  pointedAttack: PointedAttack | null;
   /** The badge belongs to a card, not to its holder. */
   sheriffKey: string | null;
   delayedDeaths: readonly DelayedDeath[];
@@ -317,6 +335,7 @@ export function createGame(
     cursedSeat: null,
     heldNights: [],
     election: null,
+    pointedAttack: null,
     sheriffKey: null,
     delayedDeaths: [],
     lastExiledKey: null,
@@ -430,27 +449,41 @@ export function getSeatOptions(
   }));
 }
 
-/** Also by an earlier night that nobody has heard about yet. */
-function isPoisoned(game: DualGame, card: GameCard): boolean {
+/** Whether poison from a later night still takes the gun of a dying card. */
+function doesLaterPoisonTakeGun(board: DualBoardConfiguration): boolean {
+  return board.ruleSelections[HELD_POISON_GUN_FIELD] !== 'kept';
+}
+
+/** Looks at earlier nights too, which nobody has heard about yet. */
+function hasLostGunToPoison(
+  game: DualGame,
+  board: DualBoardConfiguration,
+  card: GameCard,
+): boolean {
+  const earlier = game.heldNights
+    .flatMap((night) => night.effects)
+    .filter(
+      (effect) => !effect.isPrevented && effect.targetKeys.includes(card.key),
+    );
+  if (earlier.some((effect) => effect.type === 'poison')) return true;
   return (
-    card.seat === getPoisonedSeat(game) ||
-    game.heldNights.some((night) =>
-      night.effects.some(
-        (effect) =>
-          effect.type === 'poison' && effect.targetKeys.includes(card.key),
-      ),
-    )
+    card.seat === getPoisonedSeat(game) &&
+    (earlier.length === 0 || doesLaterPoisonTakeGun(board))
   );
 }
 
-function canShoot(game: DualGame, roleId: string): boolean {
+function canShoot(
+  game: DualGame,
+  board: DualBoardConfiguration,
+  roleId: string,
+): boolean {
   const card = game.cards.find(
     (candidate) => candidate.status === 'active' && candidate.roleId === roleId,
   );
   return (
     card !== undefined &&
     (card.resources.shot ?? 0) > 0 &&
-    !isPoisoned(game, card)
+    !hasLostGunToPoison(game, board, card)
   );
 }
 
@@ -502,9 +535,12 @@ export function getStepPanel(
       };
     }
     case 'hunter-status':
-      return { kind: 'shot-status', canShoot: canShoot(game, 'hunter') };
+      return { kind: 'shot-status', canShoot: canShoot(game, board, 'hunter') };
     case 'wolf-king-status':
-      return { kind: 'shot-status', canShoot: canShoot(game, 'wolf_king') };
+      return {
+        kind: 'shot-status',
+        canShoot: canShoot(game, board, 'wolf_king'),
+      };
     case 'crow':
       return {
         kind: 'target',
@@ -994,6 +1030,7 @@ function recordNight(game: DualGame, board: DualBoardConfiguration): DualGame {
       ...game.heldNights,
       { round: game.round, effects, silencedSeat: targetOf('elder') },
     ],
+    pointedAttack: null,
     news: [],
     log: [...game.log, ...log],
   };
@@ -1054,10 +1091,13 @@ export function settleHeldNight(
       ),
     }))
     .filter((effect) => effect.targetKeys.length > 0);
-  // Poison takes the gun even when it reaches a card that is already dying.
-  const poisonedKeys = night.effects
-    .filter((effect) => effect.type === 'poison')
-    .flatMap((effect) => effect.targetKeys);
+  // The host has configured whether poison still takes the gun of a card that
+  // had been killed in an earlier night.
+  const poisonedKeys = doesLaterPoisonTakeGun(board)
+    ? night.effects
+        .filter((effect) => effect.type === 'poison')
+        .flatMap((effect) => effect.targetKeys)
+    : [];
   const pendingShotKeys = game.pendingShotKeys.filter(
     (key) => !poisonedKeys.includes(key),
   );

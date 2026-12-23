@@ -106,7 +106,11 @@ const hostCommandBody = z.strictObject({
       expected: candidacy.nullable(),
     }),
     z.strictObject({ type: z.literal('setBadge'), targetSeat }),
-    z.strictObject({ type: z.literal('setSelfDestruct'), seat: seatNumber }),
+    z.strictObject({
+      type: z.literal('setSelfDestruct'),
+      seat: seatNumber,
+      pointedSeat: targetSeat,
+    }),
     z.strictObject({ type: z.literal('correctSheriff'), seat: targetSeat }),
     z.strictObject({ type: z.literal('setShot'), targetSeat }),
     z.strictObject({ type: z.literal('setPrince'), isUsed: z.boolean() }),
@@ -160,7 +164,10 @@ const playerCommandBody = z.strictObject({
     }),
     z.strictObject({ type: z.literal('withdrawFromElection') }),
     z.strictObject({ type: z.literal('submitBadge'), targetSeat }),
-    z.strictObject({ type: z.literal('selfDestruct') }),
+    z.strictObject({
+      type: z.literal('selfDestruct'),
+      pointedSeat: targetSeat,
+    }),
   ]),
   idempotencyKey,
 });

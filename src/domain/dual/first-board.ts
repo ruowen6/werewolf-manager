@@ -9,6 +9,8 @@ export const WITCH_BOTH_POTIONS_FIELD = 'witch-both-potions';
 export const DAWN_ORDER_FIELD = 'dawn-order';
 export const BOMB_SKILLS_FIELD = 'bomb-death-skills';
 export const SHERIFF_FIELD = 'sheriff-election';
+export const HELD_SILENCE_FIELD = 'held-silence';
+export const HELD_POISON_GUN_FIELD = 'held-poison-gun';
 
 /** Known to the app but not dealt; the host can turn a card into one. */
 export const EXTRA_DUAL_ROLES: readonly RoleCatalogEntry[] = [
@@ -50,7 +52,7 @@ export const FIRST_DUAL_BOARD: DualBoardSetup = {
       symbol: '🐺',
       summary: '生效时参与狼队行动，每夜由狼队选择一个目标。',
       description:
-        '只有当前生效的普狼参与狼队睁眼。狼队可以主动空刀。警长竞选和白天发言时可以自爆，立刻入夜。',
+        '只有当前生效的普狼参与狼队睁眼。狼队可以主动空刀。警长竞选和白天发言时可以自爆并指刀，立刻入夜。',
       defaultCount: 1,
       canSelfDestruct: true,
     },
@@ -264,7 +266,7 @@ export const FIRST_DUAL_BOARD: DualBoardSetup = {
       id: SHERIFF_FIELD,
       label: '警长竞选',
       description:
-        '第一夜之后、公布死讯之前竞选。警长的放逐票算 1.5 票。上帝不能当警长。',
+        '第一夜之后、公布死讯之前竞选。警长的放逐票算 1.5 票。上帝不能当警长，也不参加投票。',
       sourceRuleId: '双身份规则 11.8',
       defaultValue: 'enabled',
       options: [
@@ -277,6 +279,48 @@ export const FIRST_DUAL_BOARD: DualBoardSetup = {
           value: 'disabled',
           label: '没有警长',
           description: '天亮后直接公布死讯。',
+        },
+      ],
+    },
+    {
+      id: HELD_SILENCE_FIELD,
+      label: '竞选中自爆后的禁言',
+      description:
+        '首夜有人被禁言，但第一天因为竞选警长时有狼自爆而结束，禁言还没有生效。',
+      sourceRuleId: '用户确认 2026-12-23',
+      relatedRoleId: 'elder',
+      defaultValue: 'carried',
+      options: [
+        {
+          value: 'carried',
+          label: '顺延一天',
+          description: '第二天，两夜被禁言的人都禁言。',
+        },
+        {
+          value: 'void',
+          label: '作废',
+          description: '第二天只禁言次夜选中的人。',
+        },
+      ],
+    },
+    {
+      id: HELD_POISON_GUN_FIELD,
+      label: '首夜被刀、次夜中毒的枪牌',
+      description:
+        '首夜被刀的猎人或狼王，因为竞选中有狼自爆而还没有结算，次夜又被毒。同一夜又刀又毒，始终不能开枪。',
+      sourceRuleId: '用户确认 2026-12-23',
+      relatedRoleId: 'hunter',
+      defaultValue: 'blocked',
+      options: [
+        {
+          value: 'blocked',
+          label: '不能开枪',
+          description: '只要中过毒就不能开枪。',
+        },
+        {
+          value: 'kept',
+          label: '可以开枪',
+          description: '算首夜被刀死，次夜的毒不影响。',
         },
       ],
     },

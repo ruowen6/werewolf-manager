@@ -684,7 +684,7 @@ export function describeRoomGatewayContract(
         hasVoted: true,
         ownTarget: 5,
         votedCount: 1,
-        voterCount: 7,
+        voterCount: 6,
       });
       const seen = (await second.resumePlayerRoom())?.game;
       expect(seen?.vote).toMatchObject({ hasVoted: false, votedCount: 1 });
@@ -709,7 +709,7 @@ export function describeRoomGatewayContract(
             type: 'vote',
             record: {
               totals: [{ seat: 5, votes: 2, voterSeats: [2, 3] }],
-              abstainedSeats: [1, 4, 5, 6, 7],
+              abstainedSeats: [4, 5, 6, 7],
             },
           },
         ],
@@ -735,7 +735,11 @@ export function describeRoomGatewayContract(
 
         await run(
           host,
-          toBallotCommand(await host.getHostGame(), 1, target.seat),
+          toBallotCommand(
+            await host.getHostGame(),
+            target.seat === 7 ? 6 : 7,
+            target.seat,
+          ),
         );
         await run(host, {
           type: 'continueDay',
@@ -872,7 +876,7 @@ export function describeRoomGatewayContract(
       expect(voted?.game?.vote).toMatchObject({
         purpose: 'sheriff',
         votedCount: 1,
-        voterCount: 5,
+        voterCount: 4,
         ownTarget: 3,
       });
       await continueElection(host, 'vote');
@@ -901,21 +905,26 @@ export function describeRoomGatewayContract(
       const bySeat = (seat: number) => players[seat - 2] as RoomGateway;
 
       expect(
-        (await bySeat(wolf).resumePlayerRoom())?.game?.canSelfDestruct,
-      ).toBe(true);
-      expect((await host.getHostGame()).selfDestructSeats).toEqual([wolf]);
+        (await bySeat(wolf).resumePlayerRoom())?.game?.selfDestruct,
+      ).not.toBeNull();
+      expect(
+        (await host.getHostGame()).selfDestructs.map(({ seat }) => seat),
+      ).toEqual([wolf]);
       for (const other of others) {
         const before = await other.resumePlayerRoom();
-        expect(before?.game?.canSelfDestruct).toBe(false);
+        expect(before?.game?.selfDestruct).toBeNull();
         expect(JSON.stringify(before)).not.toMatch(/wolf|自爆/);
         await expectCode(
-          other.runPlayerCommand({ type: 'selfDestruct' }),
+          other.runPlayerCommand({ type: 'selfDestruct', pointedSeat: null }),
           'NOT_YOUR_TURN',
         );
         expect(await other.resumePlayerRoom()).toEqual(before);
       }
 
-      await bySeat(wolf).runPlayerCommand({ type: 'selfDestruct' });
+      await bySeat(wolf).runPlayerCommand({
+        type: 'selfDestruct',
+        pointedSeat: null,
+      });
       const heard = (await others[0]?.resumePlayerRoom())?.game;
       expect(heard).toMatchObject({
         stage: 'blast',
@@ -929,9 +938,109 @@ export function describeRoomGatewayContract(
       });
       await continueElection(host, 'speeches');
       await expectCode(
-        bySeat(wolf).runPlayerCommand({ type: 'selfDestruct' }),
+        bySeat(wolf).runPlayerCommand({
+          type: 'selfDestruct',
+          pointedSeat: null,
+        }),
         'NOT_YOUR_TURN',
       );
+    });
+
+    it('自爆指刀：只有当夜选刀的狼看得到，别人连有没有指都不知道', async () => {
+      const { host, players } = await electionRoom((game) => {
+        const wolf = upperSeatOf(game, 'wolf');
+        const king = upperSeatOf(game, 'wolf_king');
+        return wolf > 1 && king > 1;
+      }, 3);
+      const game = await host.getHostGame();
+      const wolf = upperSeatOf(game, 'wolf');
+      const king = upperSeatOf(game, 'wolf_king');
+      await continueElection(host, 'sign-up');
+
+      /** Everybody's data after the blast and in every step of that night. */
+      async function playNightAfter(pointedSeat: number | null) {
+        await run(host, { type: 'setSelfDestruct', seat: wolf, pointedSeat });
+        const seen = [await Promise.all(players.map(receivedBy))];
+        await run(host, { type: 'closeSettlement' });
+        const steps = (await host.getHostGame()).steps.map(({ id }) => id);
+        for (const stepId of steps) {
+          await goToStep(host, stepId);
+          seen.push(await Promise.all(players.map(receivedBy)));
+        }
+        return { seen, wolfStep: 1 + steps.indexOf('wolf-team') };
+      }
+
+      const pointed = await playNightAfter(3);
+      const hint = { bySeat: wolf, targetSeat: 3 };
+      expect(pointed.seen[pointed.wolfStep]?.[king - 2]?.turn).toMatchObject({
+        stepId: 'wolf-team',
+        pointedAttack: hint,
+      });
+      while ((await host.getHostGame()).stage !== 'election') {
+        await run(host, { type: 'undoGame' });
+      }
+      const silent = await playNightAfter(null);
+      // Take out the one place where it may show; everything else is the same.
+      const kingsTurn = pointed.seen[pointed.wolfStep]?.[king - 2]?.turn;
+      if (kingsTurn?.kind === 'night') kingsTurn.pointedAttack = null;
+      expect(pointed.seen).toEqual(silent.seen);
+    });
+
+    it('自爆指刀：隐狼带刀时才看得到', async () => {
+      const { host, players } = await electionRoom(
+        (game) => upperSeatOf(game, 'wolf') > 2,
+        3,
+      );
+      const { cards } = await host.getHostGame();
+      const wolf = cards.find(
+        (card) => card.roleId === 'wolf' && card.slot === 'upper',
+      );
+      await continueElection(host, 'sign-up');
+      const change = (cardKey: string, roleId: string) =>
+        run(host, {
+          type: 'correctCard',
+          cardKey,
+          roleId,
+          status:
+            cards.find((card) => card.key === cardKey)?.status ?? 'active',
+          allowsSkill: false,
+        });
+      await change('2:upper', 'hidden_wolf');
+      await run(host, {
+        type: 'setSelfDestruct',
+        seat: wolf?.seat ?? 0,
+        pointedSeat: 4,
+      });
+      await run(host, { type: 'closeSettlement' });
+
+      const hidden = players[0] as RoomGateway;
+      const isKingAlive = (await host.getHostGame()).cards.some(
+        (card) => card.roleId === 'wolf_king' && card.status !== 'dead',
+      );
+      if (isKingAlive) {
+        await goToStep(host, 'hidden-wolf');
+        expect(await hidden.getMyTurn()).toMatchObject({
+          panel: { kind: 'teammates' },
+          pointedAttack: null,
+        });
+        const alive = (await host.getHostGame()).cards.filter(
+          (card) => card.roleId === 'wolf_king' && card.status !== 'dead',
+        );
+        for (const card of alive) {
+          await run(host, {
+            type: 'correctCard',
+            cardKey: card.key,
+            roleId: 'villager',
+            status: card.status,
+            allowsSkill: false,
+          });
+        }
+      }
+      await goToStep(host, 'hidden-wolf');
+      expect(await hidden.getMyTurn()).toMatchObject({
+        panel: { kind: 'target', purpose: 'attack' },
+        pointedAttack: { targetSeat: 4 },
+      });
     });
 
     it('移交警徽：等警长决定时，别人的画面没有任何变化', async () => {
@@ -1028,7 +1137,8 @@ export function describeRoomGatewayContract(
 
     /**
      * A player votes after the host has looked at the page, and the host votes
-     * without having heard of it. Counting still needs the latest state.
+     * for somebody else without having heard of it. Counting still needs the
+     * latest state.
      */
     async function expectVotesTogether(
       host: RoomGateway,
@@ -1040,17 +1150,17 @@ export function describeRoomGatewayContract(
       const page = await readPage(host);
       await player.runPlayerCommand(await toPlayerBallot(player, targetSeat));
       await host.runHostCommand(
-        toBallotCommand(page.game, 1, targetSeat),
+        toBallotCommand(page.game, 7, targetSeat),
         page,
       );
       expect(await ballotsOf(host)).toEqual({
-        1: targetSeat,
         [playerSeat]: targetSeat,
+        7: targetSeat,
       });
       await expectCode(host.runHostCommand(count, page), 'VERSION_CONFLICT');
     }
 
-    it('同时投票：玩家刚投完，上帝的页面还没更新，自己的票也算数', async () => {
+    it('同时投票：玩家刚投完，上帝的页面还没更新，代投的票也算数', async () => {
       const { host, players } = await electionRoom(() => true, 3);
       const voter = players[2] as RoomGateway;
       for (const seat of [2, 3]) {
@@ -1128,12 +1238,12 @@ export function describeRoomGatewayContract(
       const late = await toPlayerBallot(voter, 3);
       const page = await readPage(host);
       const options = { ...page, idempotencyKey: 'ballot-of-the-host' };
-      const ballot = toBallotCommand(page.game, 1, 3);
+      const ballot = toBallotCommand(page.game, 7, 3);
       await host.runHostCommand(ballot, options);
       await host.runHostCommand(ballot, options);
-      expect(await ballotsOf(host)).toEqual({ 1: 3 });
+      expect(await ballotsOf(host)).toEqual({ 7: 3 });
       await expectCode(
-        host.runHostCommand(toBallotCommand(page.game, 1, 2), options),
+        host.runHostCommand(toBallotCommand(page.game, 7, 2), options),
         'IDEMPOTENCY_KEY_REUSED',
       );
 

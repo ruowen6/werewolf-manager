@@ -113,9 +113,11 @@ function AbsenceNote({ step }: { step: HostGameStep }) {
 function StepData({
   step,
   names,
+  pointedAttack,
 }: {
   step: HostGameStep;
   names: ReadonlyMap<number, string>;
+  pointedAttack: HostGameView['pointedAttack'];
 }) {
   const info = formatPanel(step.panel);
   if (step.absence) return null;
@@ -134,6 +136,17 @@ function StepData({
         <div>
           <dt>告诉{step.actorName}</dt>
           <dd>{info}</dd>
+        </div>
+      ) : null}
+      {pointedAttack &&
+      step.panel.kind === 'target' &&
+      step.panel.purpose === 'attack' ? (
+        <div>
+          <dt>自爆指刀</dt>
+          <dd>
+            {pointedAttack.bySeat} 号指刀 {pointedAttack.targetSeat}{' '}
+            号，已显示给她们，不要念
+          </dd>
         </div>
       ) : null}
       <div>
@@ -450,7 +463,11 @@ export function HostGamePage({
         {showsData ? (
           <>
             <AbsenceNote key={`${game?.round}:${step.id}`} step={step} />
-            <StepData step={step} names={names} />
+            <StepData
+              step={step}
+              names={names}
+              pointedAttack={game?.pointedAttack ?? null}
+            />
             {(actsForStep || isOwnTurn) && !step.action && !proposal ? (
               <section className="game-panel" aria-label="你来选择">
                 <h3>{isOwnTurn ? '轮到你自己的牌' : '代演示玩家选择'}</h3>
@@ -622,6 +639,13 @@ export function HostGamePage({
                 ? '死亡的牌里有警长，要先处理警徽。'
                 : ''}
             </p>
+            {isBlast && showsData ? (
+              <p>
+                {current.pointedAttack
+                  ? `${current.pointedAttack.bySeat} 号指刀 ${current.pointedAttack.targetSeat} 号，今晚会显示给选刀的狼。不要念出来。`
+                  : '没有指刀。'}
+              </p>
+            ) : null}
             <div className="game-actions">
               <button
                 className="primary-button"

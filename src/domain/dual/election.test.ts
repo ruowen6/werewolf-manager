@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { TEST_DUAL_BOARD, TEST_SHERIFF_BOARD } from '../../test/room-backend';
+import type { DualBoardConfiguration } from '../rooms/board';
 import type { RoomErrorCode } from '../rooms/errors';
 import { correctCard, correctSheriff } from './corrections';
 import {
@@ -20,11 +21,13 @@ import {
   getCandidates,
   getElectionSeats,
   getElectionVoters,
+  getPointOptions,
   maySelfDestruct,
   selfDestruct,
   setCandidacy,
   withdraw,
 } from './election';
+import { HELD_POISON_GUN_FIELD, HELD_SILENCE_FIELD } from './first-board';
 import {
   advanceNight,
   createGame,
@@ -97,7 +100,8 @@ const go = (game: DualGame, pass = true) =>
   continueElection(game, RULES, game.election?.step ?? 'sign-up', pass);
 const close = (game: DualGame) => closeSettlement(game, RULES);
 const next = (game: DualGame) => continueDay(game, RULES, game.dayStep, true);
-const blast = (game: DualGame, seat = 2) => selfDestruct(game, RULES, seat);
+const blast = (game: DualGame, seat = 2, pointed: number | null = null) =>
+  selfDestruct(game, RULES, seat, pointed);
 const giveBadge = (game: DualGame, seat: number | null) =>
   decideBadge(game, RULES, seat);
 
@@ -211,7 +215,7 @@ describe('警长竞选', () => {
     expect(getCandidates(quit)).toEqual([3, 4]);
     expectCode(() => withdraw(quit, 5), 'NOT_YOUR_TURN');
     const voting = go(quit);
-    expect(getElectionVoters(voting)).toEqual([1, 2, 6, 7]);
+    expect(getElectionVoters(voting)).toEqual([2, 6, 7]);
     expectCode(() => withdraw(voting, 4), 'STEP_CHANGED');
     expectCode(() => castElectionBallot(voting, 3, 4), 'NOT_YOUR_TURN');
     expectCode(() => castElectionBallot(voting, 5, 4), 'NOT_YOUR_TURN');
@@ -223,7 +227,7 @@ describe('警长竞选', () => {
       ...standing([3, 4], attack(7)),
       cursedSeat: 4,
     };
-    const counted = elect(game, { 1: 3, 6: 3, 7: 4 });
+    const counted = elect(game, { 2: 3, 6: 3, 7: 4 });
     expect(counted.election?.record).toMatchObject({
       outcome: 'single',
       totals: [
@@ -242,17 +246,17 @@ describe('警长竞选', () => {
 
   it('平票进 PK 再发言一轮：台下的人都能投，退水的人也恢复', () => {
     const quit = withdraw(standing([3, 4, 5]), 5);
-    const pk = go(elect(quit, { 1: 3, 6: 4 }));
+    const pk = go(elect(quit, { 2: 3, 6: 4 }));
     expect(pk.election).toMatchObject({
       step: 'speeches',
       stage: 'pk',
       pkSeats: [3, 4],
     });
     expectCode(() => withdraw(pk, 3), 'STEP_CHANGED');
-    expect(getElectionVoters(go(pk))).toEqual([1, 2, 5, 6, 7]);
+    expect(getElectionVoters(go(pk))).toEqual([2, 5, 6, 7]);
     expect(go(elect(pk, { 5: 4 })).sheriffKey).toBe('4:upper');
 
-    const lost = go(elect(pk, { 1: 3, 5: 4 }));
+    const lost = go(elect(pk, { 2: 3, 5: 4 }));
     expect(lost).toMatchObject({ stage: 'settling', sheriffKey: null });
     expect(lost.news.at(-1)).toEqual({ type: 'sheriff', seat: null });
   });
@@ -265,12 +269,27 @@ describe('警长竞选', () => {
     const empty = [
       go(standing([])),
       go(elect(standing([3, 5]), {})),
-      go(elect(go(elect(standing([3, 5]), { 1: 3, 6: 5 })), {})),
+      go(elect(go(elect(standing([3, 5]), { 2: 3, 6: 5 })), {})),
     ];
     for (const game of empty) {
       expect(game).toMatchObject({ sheriffKey: null, stage: 'settling' });
       expect(game.news.at(-1)).toEqual({ type: 'sheriff', seat: null });
     }
+  });
+
+  it('上帝没有警长票；2 到 7 号全部上警时没有人能投，没有警长', () => {
+    const voting = go(standing([3, 4]));
+    expect(getElectionVoters(voting)).not.toContain(1);
+    expectCode(() => castElectionBallot(voting, 1, 3), 'NOT_YOUR_TURN');
+    const pk = go(go(elect(standing([3, 4]), { 2: 3, 5: 4 })));
+    expect(pk.election).toMatchObject({ step: 'vote', stage: 'pk' });
+    expectCode(() => castElectionBallot(pk, 1, 3), 'NOT_YOUR_TURN');
+
+    const everybody = go(standing([2, 3, 4, 5, 6, 7]));
+    expect(getElectionVoters(everybody)).toEqual([]);
+    const counted = go(everybody, false);
+    expect(counted.election?.record?.outcome).toBe('no-votes');
+    expect(go(counted).sheriffKey).toBeNull();
   });
 
   it('上帝可以代为上警、退水，也可以改回来', () => {
@@ -309,7 +328,7 @@ describe('警长的票', () => {
     const voting = dayWithSheriff(4, 'vote', {
       revealedIdiotKeys: ['7:upper'],
     });
-    const waiting = close(exile(voting, { 1: 4, 3: 4 }));
+    const waiting = close(exile(voting, { 2: 4, 3: 4 }));
     expect(openSeats(waiting)).toContain(7);
     const passed = giveBadge(waiting, 7);
     expect(getSheriffSeat(passed)).toBe(7);
@@ -361,7 +380,7 @@ describe('移交警徽', () => {
 
   it('白天死亡：先开枪，再处理警徽，最后启用下牌', () => {
     const voting = dayWithSheriff(5, 'vote');
-    const shooting = exile(voting, { 1: 5, 3: 5 });
+    const shooting = exile(voting, { 2: 5, 3: 5 });
     expect(shooting.stage).toBe('shooting');
     const waiting = close(decideShot(shooting, RULES, 4));
     expect(waiting.stage).toBe('badge');
@@ -516,13 +535,13 @@ describe('自爆', () => {
     });
     // The one who blew up counts as withdrawn, although another card is awake.
     expect(getCandidates(resumed)).toEqual([3, 4]);
-    expect(getElectionVoters(go(resumed))).toEqual([1, 5, 6, 7]);
-    const pk = go(elect(resumed, { 1: 3, 5: 4 }));
+    expect(getElectionVoters(go(resumed))).toEqual([5, 6, 7]);
+    const pk = go(elect(resumed, { 5: 4, 6: 3 }));
     expect(getElectionVoters(go(pk))).toContain(2);
   });
 
   it('PK 台上的人自爆后只剩一人，继续竞选时自动当选', () => {
-    const pk = go(elect(standing([2, 3]), { 1: 2, 5: 3 }));
+    const pk = go(elect(standing([2, 3]), { 5: 3, 6: 2 }));
     const resumed = endNight(close(blast(pk)));
     expect(getCandidates(resumed)).toEqual([3]);
     expect(go(resumed).sheriffKey).toBe('3:upper');
@@ -564,6 +583,84 @@ describe('自爆', () => {
     expect(next(close(second)).stage).toBe('day');
   });
 
+  describe('首夜被刀、次夜中毒的枪牌', () => {
+    const kept: DualBoardConfiguration = {
+      ...RULES,
+      ruleSelections: {
+        ...RULES.ruleSelections,
+        [HELD_POISON_GUN_FIELD]: 'kept',
+      },
+    };
+    const both = { ...attack(5), ...poison(5) };
+
+    /** Up to the end of the second night, after both have been announced. */
+    function playBoth(
+      first: Choices,
+      second: Choices,
+      rules: DualBoardConfiguration,
+    ) {
+      const night = closeSettlement(
+        selfDestruct(standing([3], first), rules, 2, null),
+        rules,
+      );
+      // The hunter looks after the witch has used the poison.
+      let looking = night;
+      while (getCurrentStepId(looking, rules) !== 'hunter-status') {
+        const stepId = getCurrentStepId(looking, rules) as NightStepId;
+        const choice = second[stepId];
+        if (choice) looking = setHostAction(looking, rules, stepId, choice);
+        looking = advanceNight(looking, rules, stepId, true);
+      }
+      const status = getStepPanel(looking, rules, 'hunter-status');
+      let current = continueElection(
+        endNight(night, second, rules),
+        rules,
+        'speeches',
+        true,
+      );
+      while (current.stage === 'settling' || current.dayStep === 'dawn') {
+        if (current.stage === 'shooting') break;
+        current =
+          current.stage === 'settling'
+            ? closeSettlement(current, rules)
+            : continueDay(current, rules, 'dawn', true);
+      }
+      return {
+        canShoot: status.kind === 'shot-status' && status.canShoot,
+        isShooting: current.stage === 'shooting',
+      };
+    }
+
+    it('默认不能开枪；配置为可以时能开枪，夜里看到的状态与之一致', () => {
+      expect(playBoth(attack(5), poison(5), RULES)).toEqual({
+        canShoot: false,
+        isShooting: false,
+      });
+      expect(playBoth(attack(5), poison(5), kept)).toEqual({
+        canShoot: true,
+        isShooting: true,
+      });
+    });
+
+    it('只管跨夜：同一夜又刀又毒、先毒后刀、首夜被救，都不能开枪', () => {
+      const saved: Choices = {
+        ...attack(5),
+        witch: { kind: 'witch', save: true, poisonSeat: null },
+      };
+      for (const [first, second] of [
+        [both, {}],
+        [{}, both],
+        [poison(5), attack(5)],
+        [saved, poison(5)],
+      ] as const) {
+        expect(playBoth(first, second, kept)).toEqual({
+          canShoot: false,
+          isShooting: false,
+        });
+      }
+    });
+  });
+
   it('首夜中毒的枪牌，次夜看到的仍是不能开枪', () => {
     const night = close(blast(standing([3], poison(5))));
     expect(getStepPanel(night, RULES, 'hunter-status')).toEqual({
@@ -578,6 +675,124 @@ describe('自爆', () => {
     const first = go(endNight(night));
     expect(deadKeys(first)).toEqual([]);
     expect(statusOf(close(next(close(first))), '2:lower')).toBe('active');
+  });
+
+  it('自爆的狼次夜又被刀，死的是已经生效的下牌，算次夜死亡', () => {
+    const night = close(blast(standing([3], poison(2))));
+    const first = close(go(endNight(night, attack(2))));
+    expect(first.news.at(-1)).toMatchObject({ round: 1, deadSeats: [] });
+    const second = next(first);
+    expect(deadKeys(second)).toEqual(['2:lower']);
+    expect(close(second).news.at(-1)).toMatchObject({
+      round: 2,
+      deadSeats: [2],
+    });
+  });
+
+  it('自爆时可以指刀，只留到当夜结束；也可以不指', () => {
+    const hint = { bySeat: 2, targetSeat: 5 };
+    for (const speeches of [standing([3, 4]), dayWithSheriff(4, 'speeches')]) {
+      const settled = blast(speeches, 2, 5);
+      expect(settled.pointedAttack).toEqual(hint);
+      expect(settled.log).toContainEqual({
+        type: 'pointed',
+        round: 1,
+        seat: 2,
+        targetSeat: 5,
+      });
+      expect(JSON.stringify(settled.news)).not.toContain('5');
+      const night = close(settled);
+      expect(night).toMatchObject({ stage: 'night', pointedAttack: hint });
+      // It decides nothing: the wolves may attack somebody else.
+      expect(night.actions).toEqual({});
+      expect(night.wolfProposal).toBeNull();
+      expect(endNight(night, attack(6)).pointedAttack).toBeNull();
+      expect(blast(speeches).pointedAttack).toBeNull();
+    }
+  });
+
+  it('指刀的范围和夜里能刀的人一样，自己有下牌时也包括自己', () => {
+    const speeches = changeStatuses(dayWithSheriff(4, 'speeches'), {
+      '7:upper': 'dead',
+      '7:lower': 'dead',
+    });
+    const open = (game: DualGame) =>
+      getPointOptions(game, 2)
+        .filter((option) => option.blockedBy === null)
+        .map((option) => option.seat);
+    expect(open(speeches)).toEqual([1, 2, 3, 4, 5, 6]);
+    expectCode(() => blast(speeches, 2, 7), 'INVALID_ACTION');
+    const last = changeStatuses(speeches, { '2:lower': 'dead' });
+    expect(open(last)).toEqual([1, 3, 4, 5, 6]);
+  });
+
+  describe('首夜的禁言', () => {
+    const silence = (seat: number): Choices => ({
+      elder: { kind: 'target', seat },
+    });
+    const withElder = correctCard(newGame(), RULES, '7:upper', {
+      roleId: 'elder',
+      status: 'active',
+    });
+
+    function playSilence(rules: DualBoardConfiguration) {
+      const election = endNight(withElder, silence(3), rules);
+      const speeches = continueElection(
+        answerSignUp(answerSignUp(election, 4, true), 5, true),
+        rules,
+        'sign-up',
+        true,
+      );
+      const night = closeSettlement(
+        selfDestruct(speeches, rules, 2, null),
+        rules,
+      );
+      let current = endNight(night, silence(6), rules);
+      while (current.dayStep !== 'speeches' || current.stage !== 'day') {
+        current =
+          current.stage === 'election'
+            ? continueElection(
+                current,
+                rules,
+                current.election?.step ?? 'speeches',
+                true,
+              )
+            : current.stage === 'settling'
+              ? closeSettlement(current, rules)
+              : continueDay(current, rules, current.dayStep, true);
+      }
+      return current.news.flatMap((item) =>
+        item.type === 'night' ? [[item.round, item.silencedSeat]] : [],
+      );
+    }
+
+    it('默认顺延：第二天两个人都禁言；可以配置为作废', () => {
+      expect(playSilence(RULES)).toEqual([
+        [1, 3],
+        [2, 6],
+      ]);
+      expect(
+        playSilence({
+          ...RULES,
+          ruleSelections: {
+            ...RULES.ruleSelections,
+            [HELD_SILENCE_FIELD]: 'void',
+          },
+        }),
+      ).toEqual([
+        [1, null],
+        [2, 6],
+      ]);
+    });
+
+    it('白天发言时自爆，禁言当天已经生效，不再顺延', () => {
+      const speeches = next(close(go(go(endNight(withElder, silence(3))))));
+      expect(speeches.news.at(-1)).toMatchObject({ round: 1, silencedSeat: 3 });
+      const dawn = close(endNight(close(blast(speeches)), silence(6)));
+      expect(dawn.news).toEqual([
+        { type: 'night', round: 2, deadSeats: [], silencedSeat: 6 },
+      ]);
+    });
   });
 
   it('发言被打断时，中毒的老流氓顺延到下一天发言之后', () => {

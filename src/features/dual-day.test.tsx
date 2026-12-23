@@ -87,7 +87,9 @@ async function startDay(
 }
 
 async function exile(host: RoomGateway, seat: number) {
-  await runAsHost(host, toBallotCommand(await host.getHostGame(), 1, seat));
+  // The host has no vote, so one of the others casts it.
+  const voter = seat === 7 ? 6 : 7;
+  await runAsHost(host, toBallotCommand(await host.getHostGame(), voter, seat));
   await goOn(host, 'vote', true);
   await goOn(host, 'vote-result', true);
 }
@@ -115,31 +117,46 @@ describe('白天：上帝控制台', () => {
     const { host, playerAt } = await startDay('vote', () => true);
     renderRoute('/host', host);
     expect(
-      await screen.findByRole('button', { name: '还差 7 人投票' }),
+      await screen.findByRole('button', { name: '还差 6 人投票' }),
     ).toBeDisabled();
     await playerAt(2).runPlayerCommand(await toPlayerBallot(playerAt(2), 5));
     expect(
-      await screen.findByRole('button', { name: '还差 6 人投票' }),
+      await screen.findByRole('button', { name: '还差 5 人投票' }),
     ).toBeDisabled();
     expect(screen.getByRole('combobox', { name: /^2 号/ })).toHaveValue('5');
 
     fireEvent.change(screen.getByRole('combobox', { name: /^3 号/ }), {
       target: { value: '5' },
     });
-    await screen.findByRole('button', { name: '还差 5 人投票' });
+    await screen.findByRole('button', { name: '还差 4 人投票' });
     fireEvent.click(
       screen.getByRole('button', { name: '没投的记为弃票，计票' }),
     );
     expect(
       await screen.findByRole('heading', {
-        name: /5 号 2 票（2 号、3 号）。弃票：1 号、4 号、5 号、6 号、7 号。5 号票数最多。/,
+        name: /5 号 2 票（2 号、3 号）。弃票：4 号、5 号、6 号、7 号。5 号票数最多。/,
       }),
     ).toBeVisible();
   });
 
+  it('上帝没有投票权，页面上没有自己的票，但可以被投', async () => {
+    const { host } = await startDay('vote', () => true);
+    renderRoute('/host', host);
+    const ballot = await screen.findByRole('combobox', { name: /^2 号/ });
+    expect(
+      screen.queryByRole('region', { name: '你的投票' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('combobox', { name: /^1 号/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(ballot).getByRole('option', { name: '投 1 号' }),
+    ).toBeInTheDocument();
+  });
+
   it('上帝的画面落后时不能计票，并在看得见的地方说明原因', async () => {
     const { host, playerAt } = await startDay('vote', () => true);
-    for (const seat of [1, 2, 3, 4, 5, 6, 7]) {
+    for (const seat of [2, 3, 4, 5, 6, 7]) {
       await runAsHost(host, toBallotCommand(await host.getHostGame(), seat, 5));
     }
     // The room is polled as usual, but this page never hears of the next vote.
@@ -209,6 +226,18 @@ describe('白天：上帝控制台', () => {
 });
 
 describe('炸弹与开局配置', () => {
+  it('配置页可以选择禁言是否顺延，以及跨夜中毒的枪牌能否开枪', async () => {
+    renderRoute('/host', createTestBackend().createDevice());
+    const silence = within(
+      await screen.findByRole('group', { name: '竞选中自爆后的禁言' }),
+    );
+    expect(silence.getByRole('radio', { name: /^顺延一天/ })).toBeChecked();
+    const gun = within(
+      screen.getByRole('group', { name: '首夜被刀、次夜中毒的枪牌' }),
+    );
+    expect(gun.getByRole('radio', { name: /^不能开枪/ })).toBeChecked();
+  });
+
   it('配置页可以选择天亮时的结算顺序，以及被炸死后能否发动技能', async () => {
     renderRoute('/host', createTestBackend().createDevice());
     const order = within(
@@ -275,7 +304,7 @@ describe('白天：玩家端', () => {
     const { host, playerAt } = await startDay('vote', () => true);
     renderRoute('/join', playerAt(3));
     expect(
-      await screen.findByRole('heading', { name: '放逐投票 · 已投 0/7' }),
+      await screen.findByRole('heading', { name: '放逐投票 · 已投 0/6' }),
     ).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /^4 号/ }));
     fireEvent.click(screen.getByRole('button', { name: '投给 4 号' }));
@@ -284,7 +313,7 @@ describe('白天：玩家端', () => {
     expect(await screen.findByText(/你已弃票。/)).toBeVisible();
 
     await runAsHost(host, toBallotCommand(await host.getHostGame(), 2, 6));
-    await screen.findByRole('heading', { name: '放逐投票 · 已投 2/7' });
+    await screen.findByRole('heading', { name: '放逐投票 · 已投 2/6' });
     expect(screen.queryByText(/6 号 1 票/)).not.toBeInTheDocument();
     await goOn(host, 'vote', true);
     expect(await screen.findByText(/6 号 1 票（2 号）/)).toBeVisible();
@@ -322,7 +351,10 @@ describe('白天：玩家端', () => {
       (candidate) => upperSeat(candidate, 'sequence_prince') > 0,
     );
     const prince = upperSeat(game, 'sequence_prince');
-    await runAsHost(host, toBallotCommand(await host.getHostGame(), 1, prince));
+    await runAsHost(
+      host,
+      toBallotCommand(await host.getHostGame(), prince === 7 ? 6 : 7, prince),
+    );
     await goOn(host, 'vote', true);
     renderRoute('/join', playerAt(prince));
     fireEvent.click(await screen.findByRole('button', { name: '打开并行动' }));
@@ -330,7 +362,7 @@ describe('白天：玩家端', () => {
       await screen.findByRole('button', { name: '发动，重新投票' }),
     );
     expect(
-      await screen.findByRole('heading', { name: '放逐投票 · 已投 0/7' }),
+      await screen.findByRole('heading', { name: '放逐投票 · 已投 0/6' }),
     ).toBeVisible();
     expect(
       screen.getByText(`${prince} 号翻牌定序王子，这次投票作废，重新投票。`),

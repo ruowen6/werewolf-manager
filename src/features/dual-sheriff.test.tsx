@@ -35,16 +35,24 @@ const upperSeat = (game: HostGameView, roleId: string) =>
   game.cards.find((card) => card.roleId === roleId && card.slot === 'upper')
     ?.seat ?? 0;
 
-async function endNight(host: RoomGateway, attackedSeat: number | null) {
+async function endNight(
+  host: RoomGateway,
+  attackedSeat: number | null,
+  silencedSeat: number | null = null,
+) {
   for (;;) {
     const game = await host.getHostGame();
     const step = game.steps[game.stepIndex];
     if (!step) break;
-    if (step.id === 'wolf-team' && step.actors.length > 0) {
+    const isAttack = step.id === 'wolf-team';
+    if ((isAttack || step.id === 'elder') && step.actors.length > 0) {
       await runAsHost(host, {
         type: 'setNightAction',
         stepId: step.id,
-        action: { kind: 'target', seat: attackedSeat },
+        action: {
+          kind: 'target',
+          seat: isAttack ? attackedSeat : silencedSeat,
+        },
       });
     }
     await runAsHost(host, {
@@ -59,6 +67,7 @@ async function endNight(host: RoomGateway, attackedSeat: number | null) {
 /** Ends the first night of a deal in which the wolf on top is a player's. */
 async function startElection(
   attackedSeat: (game: HostGameView) => number | null = () => null,
+  silencedSeat: number | null = null,
 ) {
   for (let attempt = 0; attempt < 300; attempt += 1) {
     const backend = createTestBackend();
@@ -79,7 +88,7 @@ async function startElection(
     const game = await host.getHostGame();
     if (upperSeat(game, 'wolf') < 2 || upperSeat(game, 'elder') < 2) continue;
 
-    await endNight(host, attackedSeat(game));
+    await endNight(host, attackedSeat(game), silencedSeat);
     return {
       host,
       wolf: upperSeat(game, 'wolf'),
@@ -143,7 +152,7 @@ describe('警长竞选：上帝控制台', () => {
     fireEvent.change(await screen.findByRole('combobox', { name: /^4 号/ }), {
       target: { value: '3' },
     });
-    await screen.findByRole('button', { name: '还差 4 人投票' });
+    await screen.findByRole('button', { name: '还差 3 人投票' });
     expect(
       screen.queryByRole('combobox', { name: /^2 号/ }),
     ).not.toBeInTheDocument();
@@ -209,9 +218,18 @@ describe('警长竞选：上帝控制台', () => {
     await stand(host, [wolf, others[0] as number, others[1] as number]);
     renderRoute('/host', host);
     fireEvent.click(await screen.findByText(/可以自爆的牌/));
-    await press(new RegExp(`^${wolf} 号 .* 自爆$`));
+    const panel = within(
+      screen.getByRole('region', { name: `${wolf} 号自爆` }),
+    );
+    fireEvent.click(
+      panel.getByRole('button', { name: new RegExp(`^${others[0]} 号`) }),
+    );
+    await press(`自爆，指刀 ${others[0]} 号`);
     await press('确认自爆');
     expect(await findLine(`${wolf} 号自爆，立刻入夜。`)).toBeVisible();
+    expect(
+      screen.getByText(new RegExp(`${wolf} 号指刀 ${others[0]} 号，`)),
+    ).toBeVisible();
     await press('天黑，进入下一夜');
     await findLine(/^天黑请闭眼。/);
     cleanup();
@@ -233,7 +251,11 @@ describe('警长竞选：上帝控制台', () => {
       (seat) => seat !== wolf && seat !== elder,
     );
     await stand(host, [others[0] as number, others[1] as number]);
-    await runAsHost(host, { type: 'setSelfDestruct', seat: wolf });
+    await runAsHost(host, {
+      type: 'setSelfDestruct',
+      seat: wolf,
+      pointedSeat: null,
+    });
     await runAsHost(host, { type: 'closeSettlement' });
     await endNight(host, others[2] as number);
     for (const step of ['speeches', 'vote', 'vote-result'] as const) {
@@ -257,6 +279,32 @@ describe('警长竞选：上帝控制台', () => {
           ? `现在公布死讯。昨夜死亡的是 ${others[2]} 号玩家。如果有玩家要发动技能，请在手机上选择。`
           : '现在公布死讯。昨夜是平安夜。如果有玩家要发动技能，请在手机上选择。',
       ),
+    ).toBeVisible();
+  });
+
+  it('首夜的禁言顺延时，发言前同时提醒两个人', async () => {
+    const { host, wolf } = await startElection(() => null, 3);
+    await stand(host, [wolf === 4 ? 5 : 4]);
+    await runAsHost(host, {
+      type: 'setSelfDestruct',
+      seat: wolf,
+      pointedSeat: null,
+    });
+    await runAsHost(host, { type: 'closeSettlement' });
+    await endNight(host, null, 7);
+    await goOn(host, 'speeches');
+    if ((await host.getHostGame()).election) await goOn(host, 'vote');
+    renderRoute('/host', host);
+    await press('公布第 1 夜的结果');
+    expect(
+      await findLine(/第 1 夜是平安夜。3 号玩家今天被禁言。/),
+    ).toBeVisible();
+    await press('念完了，继续');
+    await press('天亮，公布结果');
+    await findLine(/昨夜是平安夜。7 号玩家今天被禁言。/);
+    await press('念完了，继续');
+    expect(
+      await findLine('现在开始发言。3 号、7 号被禁言，只能用手势。'),
     ).toBeVisible();
   });
 
@@ -298,7 +346,7 @@ describe('警长竞选：玩家端', () => {
     await stand(host, [2, 3]);
     await goOn(host, 'speeches');
     renderRoute('/join', playerAt(4));
-    expect(await findLine('警长投票 · 已投 0/5')).toBeVisible();
+    expect(await findLine('警长投票 · 已投 0/4')).toBeVisible();
     await press(/^3 号/);
     await press('投给 3 号');
     expect(await screen.findByText(/你投了 3 号。/)).toBeVisible();
@@ -317,16 +365,58 @@ describe('警长竞选：玩家端', () => {
       screen.getByText(/你现在生效的牌没有可以在发言时使用的技能。/),
     ).toBeVisible();
     expect(
-      screen.queryByRole('button', { name: '自爆' }),
+      screen.queryByRole('button', { name: /自爆/ }),
     ).not.toBeInTheDocument();
     other.unmount();
 
     renderRoute('/join', playerAt(wolf));
     fireEvent.click(await screen.findByText(summary));
-    await press('自爆');
+    // Choosing the same seat again takes it back.
+    await press(/^1 号/);
+    await press('自爆，指刀 1 号');
+    await press('取消');
+    await press(/^1 号/);
+    await press('自爆，不指刀');
     await press('确认自爆');
     expect(await findLine('有人自爆')).toBeVisible();
     expect(screen.getByText(`${wolf} 号自爆，立刻入夜。`)).toBeVisible();
+    expect((await host.getHostGame()).pointedAttack).toBeNull();
+  });
+
+  it('指刀只显示给当夜选刀的狼', async () => {
+    const { host, wolf, elder, playerAt } = await startElection();
+    await stand(host, [2, 3]);
+    await runAsHost(host, {
+      type: 'setSelfDestruct',
+      seat: wolf,
+      pointedSeat: 1,
+    });
+    await runAsHost(host, { type: 'closeSettlement' });
+    // Makes sure that a player is awake with the wolves in this night.
+    await runAsHost(host, {
+      type: 'correctCard',
+      cardKey: `${elder}:upper`,
+      roleId: 'wolf',
+      status: 'active',
+      allowsSkill: false,
+    });
+    await runAsHost(host, {
+      type: 'advanceNight',
+      stepId: 'elder',
+      passIfMissing: true,
+    });
+    renderRoute('/join', playerAt(elder));
+    await press('打开并行动');
+    expect(
+      await screen.findByText(new RegExp(`^${wolf} 号自爆时指刀 1 号。`)),
+    ).toBeVisible();
+    cleanup();
+
+    renderRoute('/host', host);
+    expect(await screen.findByText('自爆指刀')).toBeVisible();
+    expect(
+      screen.getByRole('heading', { name: /^除隐狼以外的狼人请睁眼。/ }),
+    ).not.toHaveTextContent('指刀');
   });
 
   it('死去的警长在自己的手机上移交警徽', async () => {

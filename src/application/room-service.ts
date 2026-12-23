@@ -372,7 +372,12 @@ export class RoomService {
       case 'selfDestruct':
         // It ends the day at once, so the host has to be able to undo it.
         return changeGameAsHost(state, (game, board) =>
-          selfDestruct(game, board, getPlayer(state, playerId).seatNumber),
+          selfDestruct(
+            game,
+            board,
+            getPlayer(state, playerId).seatNumber,
+            command.pointedSeat,
+          ),
         );
       case 'submitShot':
         return changeGameAsPlayer(state, (game, board) => {
@@ -491,7 +496,7 @@ export class RoomService {
         );
       case 'setSelfDestruct':
         return changeGameAsHost(state, (game, board) =>
-          selfDestruct(game, board, command.seat),
+          selfDestruct(game, board, command.seat, command.pointedSeat),
         );
       case 'correctSheriff':
         return changeGameAsHost(state, (game, board) =>
