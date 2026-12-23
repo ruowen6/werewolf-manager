@@ -10,12 +10,9 @@ import {
 } from './first-board';
 import {
   advanceNight,
-  announceSettlement,
   confirmWolfProposal,
   continueAfterCandidate,
-  correctCard,
   createGame,
-  endDay,
   endGame,
   getCard,
   getCurrentStepId,
@@ -31,6 +28,8 @@ import {
   type GameCard,
   type NightAction,
 } from './game';
+import { correctCard } from './corrections';
+import { closeSettlement, continueDay, decideShot } from './day';
 import { getNightStepIds, type NightStepId } from './night-steps';
 
 /** Seats 5 and 6 are gold babies. Seer, hidden wolf and crow start below. */
@@ -128,6 +127,23 @@ function goTo(
     const choice = choices[id];
     if (choice) current = setHostAction(current, rules, id, choice);
     current = advanceNight(current, rules, id, true);
+  }
+  return current;
+}
+
+const announce = (game: DualGame) => closeSettlement(game, TEST_DUAL_BOARD);
+
+/** A day on which nobody votes, shoots or uses a skill. */
+function toNextNight(game: DualGame): DualGame {
+  let current = game;
+  while (current.stage !== 'night') {
+    if (current.stage === 'shooting') {
+      current = decideShot(current, TEST_DUAL_BOARD, null);
+    } else if (current.stage === 'settling') {
+      current = announce(current);
+    } else {
+      current = continueDay(current, TEST_DUAL_BOARD, current.dayStep, true);
+    }
   }
   return current;
 }
@@ -348,10 +364,10 @@ describe('统一结算', () => {
     expect(statusOf(settled, '5:upper')).toBe('active');
     expect(statusOf(settled, '5:lower')).toBe('dormant');
 
-    const dawn = announceSettlement(settled);
+    const dawn = announce(settled);
     expect(statusOf(dawn, '5:upper')).toBe('dead');
     expect(statusOf(dawn, '5:lower')).toBe('active');
-    expect(dawn.announcement).toMatchObject({ deadSeats: [5] });
+    expect(dawn.news[0]).toMatchObject({ type: 'night', deadSeats: [5] });
   });
 
   it('狼刀和毒药命中同一张牌：只死一次，两个死因都保留，下牌不受伤', () => {
@@ -362,7 +378,7 @@ describe('统一结算', () => {
     expect(settled.window?.deaths).toEqual([
       { key: '5:upper', causes: ['wolf-attack', 'poison'] },
     ]);
-    const dawn = announceSettlement(settled);
+    const dawn = announce(settled);
     expect(statusOf(dawn, '5:lower')).toBe('active');
     expect(getCard(dawn, '4:upper').resources).toEqual({
       antidote: 1,
@@ -371,34 +387,25 @@ describe('统一结算', () => {
   });
 
   it('公布死亡只给座位号，按号码排列，不透露先后', () => {
-    const dawn = announceSettlement(
+    const dawn = announce(
       settle(newGame(), {
         'wolf-team': target(7),
         witch: witch(false, 2),
         elder: target(6),
       }),
     );
-    expect(dawn.announcement).toEqual({
-      round: 1,
-      phase: 'night',
-      deadSeats: [2, 7],
-      silencedSeat: 6,
-    });
+    expect(dawn.news).toEqual([
+      { type: 'night', deadSeats: [2, 7], silencedSeat: 6 },
+    ]);
   });
 
-  it('老流氓只中毒时，到白天结束才死；同时中刀则当夜就死', () => {
-    const poisoned = announceSettlement(
-      settle(newGame(), { witch: witch(false, 6) }),
-    );
-    expect(poisoned.announcement?.deadSeats).toEqual([]);
+  it('老流氓只中毒时，活过这一夜；同时中刀则当夜就死', () => {
+    const poisoned = announce(settle(newGame(), { witch: witch(false, 6) }));
+    expect(poisoned.news[0]).toMatchObject({ deadSeats: [] });
     expect(statusOf(poisoned, '6:upper')).toBe('active');
-    const evening = endDay(poisoned, TEST_DUAL_BOARD);
-    expect(evening.window?.deaths).toEqual([
-      { key: '6:upper', causes: ['poison'] },
+    expect(poisoned.delayedDeaths).toEqual([
+      { key: '6:upper', cause: 'poison', round: 1 },
     ]);
-    const nextNight = announceSettlement(evening);
-    expect(nextNight).toMatchObject({ stage: 'night', round: 2 });
-    expect(statusOf(nextNight, '6:lower')).toBe('active');
 
     const both = settle(newGame(), {
       'wolf-team': target(6),
@@ -413,20 +420,14 @@ describe('统一结算', () => {
       kind: 'shot-status',
       canShoot: false,
     });
-    const poisoned = announceSettlement(
-      settle(newGame(), { witch: witch(false, 7) }),
-    );
+    const poisoned = announce(settle(newGame(), { witch: witch(false, 7) }));
     expect(poisoned.pendingShotKeys).toEqual([]);
     expect(statusOf(poisoned, '7:lower')).toBe('active');
 
-    const attacked = announceSettlement(
-      settle(newGame(), { 'wolf-team': target(7) }),
-    );
+    const attacked = announce(settle(newGame(), { 'wolf-team': target(7) }));
     expect(attacked.pendingShotKeys).toEqual(['7:upper']);
     expect(statusOf(attacked, '7:lower')).toBe('dormant');
-    expect(statusOf(endDay(attacked, TEST_DUAL_BOARD), '7:lower')).toBe(
-      'active',
-    );
+    expect(statusOf(toNextNight(attacked), '7:lower')).toBe('active');
   });
 });
 
@@ -457,14 +458,13 @@ describe('女巫', () => {
       saveBlockedBy: 'no-attack',
     });
 
-    const saved = endDay(
-      announceSettlement(
+    const saved = toNextNight(
+      announce(
         settle(newGame(), {
           'wolf-team': target(5),
           witch: witch(true, null),
         }),
       ),
-      TEST_DUAL_BOARD,
     );
     const later = goTo(saved, 'witch', { 'wolf-team': target(6) });
     expect(getStepPanel(later, TEST_DUAL_BOARD, 'witch')).toMatchObject({
@@ -496,8 +496,7 @@ describe('女巫', () => {
 
 describe('连续两夜的限制', () => {
   it('长老不能连续禁言同一人；空选一夜后可以', () => {
-    const next = (game: DualGame) =>
-      endDay(announceSettlement(game), TEST_DUAL_BOARD);
+    const next = (game: DualGame) => toNextNight(announce(game));
     const second = next(settle(newGame(), { elder: target(7) }));
     expectCode(
       () => setHostAction(second, TEST_DUAL_BOARD, 'elder', target(7)),
@@ -606,9 +605,7 @@ describe('上帝更正', () => {
   });
 
   it('可以复活一张牌：上牌复活后，下牌重新休眠', () => {
-    const dawn = announceSettlement(
-      settle(newGame(), { 'wolf-team': target(5) }),
-    );
+    const dawn = announce(settle(newGame(), { 'wolf-team': target(5) }));
     const revived = correctCard(dawn, TEST_DUAL_BOARD, '5:upper', {
       roleId: 'elder',
       status: 'active',
@@ -623,7 +620,7 @@ describe('上帝更正', () => {
   });
 
   it('可以判定一张牌死亡，下牌随即生效', () => {
-    const dawn = announceSettlement(settle(newGame(), {}));
+    const dawn = announce(settle(newGame(), {}));
     const killed = correctCard(dawn, TEST_DUAL_BOARD, '2:upper', {
       roleId: 'wolf',
       status: 'dead',
@@ -640,7 +637,7 @@ describe('上帝更正', () => {
   });
 
   it('改身份后重算金宝宝，并得到新角色自己的资源', () => {
-    const dawn = announceSettlement(settle(newGame(), {}));
+    const dawn = announce(settle(newGame(), {}));
     const changed = correctCard(dawn, TEST_DUAL_BOARD, '5:lower', {
       roleId: 'witch',
       status: 'dormant',

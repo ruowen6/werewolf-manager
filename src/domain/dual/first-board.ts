@@ -6,6 +6,8 @@ export const SEER_RESULT_FIELD = 'seer-result';
 export const WITCH_FIRST_NIGHT_SELF_SAVE_FIELD = 'witch-first-night-self-save';
 export const WITCH_LATER_SELF_SAVE_FIELD = 'witch-later-self-save';
 export const WITCH_BOTH_POTIONS_FIELD = 'witch-both-potions';
+export const DAWN_ORDER_FIELD = 'dawn-order';
+export const BOMB_SKILLS_FIELD = 'bomb-death-skills';
 
 /** Known to the app but not dealt; the host can turn a card into one. */
 export const EXTRA_DUAL_ROLES: readonly RoleCatalogEntry[] = [
@@ -252,6 +254,46 @@ export const FIRST_DUAL_BOARD: DualBoardSetup = {
           value: 'not-allowed',
           label: '不允许',
           description: '同一夜最多用一瓶。',
+        },
+      ],
+    },
+    {
+      id: DAWN_ORDER_FIELD,
+      label: '天亮时的结算顺序',
+      description: '天亮时既有人可以开枪、又有炸弹要爆炸，先结算哪一个。',
+      sourceRuleId: '双身份规则 11.12',
+      relatedRoleId: 'bomb',
+      defaultValue: 'shots-first',
+      options: [
+        {
+          value: 'shots-first',
+          label: '先开枪',
+          description: '开枪结束后，换上来的下牌可能被炸到。',
+        },
+        {
+          value: 'bomb-first',
+          label: '先爆炸',
+          description: '还在等开枪的玩家没有生效的牌，不会被炸到。',
+        },
+      ],
+    },
+    {
+      id: BOMB_SKILLS_FIELD,
+      label: '被炸死后的死后技能',
+      description: '猎人或狼王被炸弹炸死时，还能不能开枪。',
+      sourceRuleId: '双身份规则 11.12',
+      relatedRoleId: 'bomb',
+      defaultValue: 'suppressed',
+      options: [
+        {
+          value: 'suppressed',
+          label: '不能发动',
+          description: '被炸死的牌失去死后技能。',
+        },
+        {
+          value: 'kept',
+          label: '可以发动',
+          description: '被炸死后仍然可以开枪。',
         },
       ],
     },

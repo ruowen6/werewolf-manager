@@ -5,6 +5,7 @@ import { RoleGlyph } from '../../components/ProductGlyph';
 import {
   HOST_SEAT,
   type CardStatus,
+  type DayStep,
   type WolfProposal,
 } from '../../domain/dual/game';
 import type { NightStepId } from '../../domain/dual/night-steps';
@@ -21,7 +22,6 @@ import { ConfirmDialog } from '../rooms/ConfirmDialog';
 import { getErrorMessage } from '../rooms/room-error-messages';
 import { CorrectCardDialog } from './CorrectCardDialog';
 import {
-  formatAnnouncement,
   formatCard,
   formatCauses,
   formatInspection,
@@ -33,6 +33,7 @@ import {
   SLOT_LABELS,
   STATUS_LABELS,
 } from './game-text';
+import { getDayLine, HostDayPanel, HostShotPanel } from './HostDayPanel';
 import { NightActionForm } from './NightActionForm';
 
 const STEP_TONES: Partial<Record<NightStepId, string>> = {
@@ -43,6 +44,15 @@ const STEP_TONES: Partial<Record<NightStepId, string>> = {
   witch: 'witch',
   seer: 'seer',
   elder: 'guard',
+};
+
+const DAY_STEP_LABELS: Record<DayStep, string> = {
+  dawn: '天亮公布',
+  speeches: '发言',
+  vote: '放逐投票',
+  'vote-result': '公布票数',
+  idiot: '公布票数',
+  evening: '白天结束',
 };
 
 const OUTCOMES: readonly Outcome[] = ['wolf', 'good', 'draw', 'third-party'];
@@ -333,6 +343,14 @@ export function HostGamePage({
   const canCorrect = game.stage === 'night' || game.stage === 'day';
   const cardOf = (key: string) => game.cards.find((card) => card.key === key);
   const roleNames = new Map(game.roleChoices.map(({ id, name }) => [id, name]));
+  const dayProps = {
+    game,
+    names,
+    demoSeats,
+    showsData,
+    isBusy,
+    onCommand: (command: HostCommand) => void run(command),
+  };
 
   async function run(command: HostCommand) {
     const isApplied = await onCommand(command);
@@ -456,7 +474,14 @@ export function HostGamePage({
   function renderSettlement(current: HostGameView) {
     const { settlement } = current;
     if (!settlement) return null;
-    const isNight = settlement.phase === 'night';
+    const isNight = settlement.kind === 'night';
+    const title = {
+      night: '夜间结算完成',
+      shots: '开枪结算完成',
+      bomb: '炸弹结算完成',
+      rogue: '发言结束后的结算',
+      exile: '放逐结算完成',
+    }[settlement.kind];
     const deadSeats = [
       ...new Set(
         settlement.deaths.map((death) => cardOf(death.key)?.seat ?? 0),
@@ -468,9 +493,7 @@ export function HostGamePage({
         <h2 id="settlement-title">
           {settlement.candidate
             ? `${OUTCOME_LABELS[settlement.candidate.winner]}的条件已经达成`
-            : isNight
-              ? '夜间结算完成'
-              : '白天结束的结算'}
+            : title}
         </h2>
         {showsData ? (
           <ul className="settlement-list">
@@ -533,72 +556,26 @@ export function HostGamePage({
           <>
             <p>
               玩家现在还看不到结果。公布时只会显示座位号：
-              {deadSeats.length > 0 ? formatSeats(deadSeats) : '平安夜'}。
+              {deadSeats.length > 0
+                ? formatSeats(deadSeats)
+                : isNight
+                  ? '平安夜'
+                  : '没有人死亡'}
+              。
             </p>
             <div className="game-actions">
               <button
                 className="primary-button"
                 type="button"
                 disabled={isBusy}
-                onClick={() => void run({ type: 'announceSettlement' })}
+                onClick={() => void run({ type: 'closeSettlement' })}
               >
-                {isNight ? '天亮，公布结果' : '公布并进入下一夜'}
+                {isNight ? '天亮，公布结果' : '公布结果，继续'}
               </button>
             </div>
           </>
         )}
       </section>
-    );
-  }
-
-  function renderDay(current: HostGameView) {
-    const notes = [
-      current.cursedSeat === null
-        ? null
-        : `${current.cursedSeat} 号被乌鸦诅咒，今天的放逐投票多一票。`,
-      ...current.pendingShotKeys.map((key) => {
-        const card = cardOf(key);
-        return card ? `${formatCard(card)}可以开枪。` : null;
-      }),
-      ...current.delayedDeaths.map(({ key }) => {
-        const card = cardOf(key);
-        return card ? `${formatCard(card)}中毒，发言结束后死亡。` : null;
-      }),
-    ].filter(Boolean);
-
-    return (
-      <>
-        <HostPrompt
-          ref={promptRef}
-          actorLabel="天亮公布"
-          prompt={
-            current.announcement
-              ? `天亮了。${formatAnnouncement(current.announcement)}`
-              : '天亮了。'
-          }
-          repeatKey={repeatKey}
-        />
-        {showsData && notes.length > 0 ? (
-          <ul className="settlement-list game-panel">
-            {notes.map((note) => (
-              <li key={note}>{note}</li>
-            ))}
-          </ul>
-        ) : null}
-        <p className="boundary-note">
-          开枪、投票和警长还在开发。现在请口头进行，有牌死亡时在下方“场上身份”里更正。
-        </p>
-        <div className="game-actions">
-          <button
-            className="primary-button"
-            type="button"
-            disabled={isBusy}
-            onClick={() => void run({ type: 'endDay' })}
-          >
-            结束白天，进入下一夜
-          </button>
-        </div>
-      </>
     );
   }
 
@@ -617,6 +594,7 @@ export function HostGamePage({
                   night: '夜',
                   day: '天',
                   settling: '轮 · 结算',
+                  shooting: '轮 · 开枪',
                   over: '轮 · 已结束',
                 }[game.stage]
               }
@@ -655,7 +633,26 @@ export function HostGamePage({
 
       {game.stage === 'night' ? renderNight() : null}
       {game.stage === 'settling' ? renderSettlement(game) : null}
-      {game.stage === 'day' ? renderDay(game) : null}
+      {game.stage === 'shooting' ? (
+        <>
+          <div className="absence-note" role="note">
+            <strong>有人可以开枪，这时不用念</strong>
+            <p>其他玩家看到的还是上一个画面。说出来大家就知道死者有枪。</p>
+          </div>
+          <HostShotPanel {...dayProps} />
+        </>
+      ) : null}
+      {game.stage === 'day' ? (
+        <>
+          <HostPrompt
+            ref={promptRef}
+            actorLabel={DAY_STEP_LABELS[game.dayStep]}
+            prompt={getDayLine(game)}
+            repeatKey={repeatKey}
+          />
+          <HostDayPanel {...dayProps} />
+        </>
+      ) : null}
       {game.stage === 'over' && game.outcome ? (
         <HostPrompt
           ref={promptRef}
@@ -750,7 +747,7 @@ export function HostGamePage({
             <p className="section-description">
               {canCorrect
                 ? '点一张牌可以更正身份，或判定死亡、复活。'
-                : '结算期间不能更正，需要时先撤销上次操作。'}
+                : '结算和开枪期间不能更正，需要时先撤销上次操作。'}
             </p>
             {game.victory.good || game.victory.wolf ? (
               <p className="connection-banner" role="status">
@@ -823,7 +820,11 @@ export function HostGamePage({
               card.status !== 'dead',
           )}
           onCancel={() => setEditedCard(null)}
-          onConfirm={(change: { roleId: string; status: CardStatus }) =>
+          onConfirm={(change: {
+            roleId: string;
+            status: CardStatus;
+            allowsSkill: boolean;
+          }) =>
             void run({
               type: 'correctCard',
               cardKey: editedCard.key,

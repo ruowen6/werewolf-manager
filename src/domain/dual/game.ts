@@ -1,6 +1,7 @@
 import type { DualBoardConfiguration } from '../rooms/board';
 import { RoomError } from '../rooms/errors';
 import {
+  BOMB_SKILLS_FIELD,
   SEER_RESULT_FIELD,
   WITCH_BOTH_POTIONS_FIELD,
   WITCH_FIRST_NIGHT_SELF_SAVE_FIELD,
@@ -16,12 +17,16 @@ import { getNightStep, getNightStepIds, type NightStepId } from './night-steps';
 import {
   continueSettlement,
   openSettlement,
+  type DeathCause,
   type Effect,
+  type NewEffect,
   type Outcome,
   type SettlementWindow,
   type VictoryDetector,
+  type WindowKind,
   type Winner,
 } from './settlement';
+import type { VoteRecord } from './voting';
 
 export const HOST_SEAT = 1;
 
@@ -58,10 +63,41 @@ export interface WolfProposal {
   bySeat: number;
 }
 
+/** The old rogue outlives poison and shots until the speeches have ended. */
 export interface DelayedDeath {
   key: string;
+  cause: 'poison' | 'shot';
   round: number;
 }
+
+export type DayStep =
+  'dawn' | 'speeches' | 'vote' | 'vote-result' | 'idiot' | 'evening';
+
+export interface DayVote {
+  stage: 'first' | 'pk';
+  pkSeats: readonly number[];
+  /** Voter seat to target seat; null is an abstention. */
+  ballots: Readonly<Record<number, number | null>>;
+  record: VoteRecord | null;
+}
+
+/** What everybody may know. Nothing here names a card or a cause. */
+export type PublicNews =
+  | {
+      type: 'night';
+      deadSeats: readonly number[];
+      silencedSeat: number | null;
+    }
+  | { type: 'shot'; bySeat: number; targetSeat: number }
+  | {
+      type: 'deaths';
+      kind: Exclude<WindowKind, 'night'>;
+      seats: readonly number[];
+    }
+  | { type: 'vote'; record: VoteRecord }
+  | { type: 'prince'; seat: number }
+  | { type: 'idiot'; seat: number }
+  | { type: 'no-exile' };
 
 export type GameLogEntry =
   | {
@@ -80,9 +116,15 @@ export type GameLogEntry =
   | {
       type: 'announced';
       round: number;
-      phase: 'night' | 'day';
+      kind: WindowKind;
       deadKeys: readonly string[];
     }
+  | { type: 'shot'; round: number; key: string; targetKey: string | null }
+  | { type: 'bomb-armed'; round: number; key: string; seats: readonly number[] }
+  | { type: 'vote'; round: number; record: VoteRecord }
+  | { type: 'prince'; round: number; key: string; isUsed: boolean }
+  | { type: 'idiot'; round: number; key: string; isRevealed: boolean }
+  | { type: 'no-exile'; round: number }
   | {
       type: 'corrected';
       round: number;
@@ -92,16 +134,10 @@ export type GameLogEntry =
     }
   | { type: 'ended'; round: number; outcome: Outcome };
 
-export interface Announcement {
-  round: number;
-  phase: 'night' | 'day';
-  deadSeats: readonly number[];
-  silencedSeat: number | null;
-}
-
 export interface DualGame {
   round: number;
-  stage: 'night' | 'settling' | 'day' | 'over';
+  /** `shooting` waits for a dead gun card, inside an open window. */
+  stage: 'night' | 'settling' | 'shooting' | 'day' | 'over';
   /** Index into this night's steps. */
   stepIndex: number;
   cards: readonly GameCard[];
@@ -111,12 +147,25 @@ export interface DualGame {
   lastTargets: Readonly<Partial<Record<'elder' | 'crow', number | null>>>;
   cursedSeat: number | null;
   delayedDeaths: readonly DelayedDeath[];
-  /** Cards that died by day vote. Set once voting exists. */
+  /** The card that the last day's vote killed, for the gravedigger. */
   lastExiledKey: string | null;
   /** Gun cards that may still shoot; their lower card waits. */
   pendingShotKeys: readonly string[];
   window: SettlementWindow | null;
-  announcement: Announcement | null;
+  shooterKey: string | null;
+  /** Cards that have decided about their shot in the open window. */
+  decidedShotKeys: readonly string[];
+  dayStep: DayStep;
+  /** What remains to be settled this morning, in the configured order. */
+  dawnQueue: readonly ('shots' | 'bomb')[];
+  /** Where the day goes on after a shot that a correction has caused. */
+  resumeDayStep: DayStep | null;
+  vote: DayVote | null;
+  prince: { isUsed: boolean; offer: 'open' | 'declined' | null };
+  revealedIdiotKeys: readonly string[];
+  armedBomb: { key: string; seats: readonly number[]; round: number } | null;
+  /** Since the last dawn. */
+  news: readonly PublicNews[];
   /** The first victory condition reached. Later ones never replace it. */
   decisiveWinner: Winner | 'draw' | null;
   outcome: Outcome | null;
@@ -157,13 +206,13 @@ const RESOURCES: Record<string, GameCard['resources']> = {
   wolf_king: { shot: 1 },
 };
 
-const GUN_ROLES = ['hunter', 'wolf_king'];
+export const GUN_ROLES = ['hunter', 'wolf_king'];
 
 export function cardKey(seat: number, slot: CardSlot): string {
   return `${seat}:${slot}`;
 }
 
-function createCard(
+export function createCard(
   seat: number,
   slot: CardSlot,
   roleId: string,
@@ -214,7 +263,16 @@ export function createGame(
     lastExiledKey: null,
     pendingShotKeys: [],
     window: null,
-    announcement: null,
+    shooterKey: null,
+    decidedShotKeys: [],
+    dayStep: 'dawn',
+    dawnQueue: [],
+    resumeDayStep: null,
+    vote: null,
+    prince: { isUsed: false, offer: null },
+    revealedIdiotKeys: [],
+    armedBomb: null,
+    news: [],
     decisiveWinner: null,
     outcome: null,
     log: [],
@@ -287,7 +345,7 @@ function getPoisonedSeat(game: DualGame): number | null {
   return action?.kind === 'witch' ? action.poisonSeat : null;
 }
 
-function getSeatOptions(
+export function getSeatOptions(
   game: DualGame,
   lastTarget: number | null = null,
 ): SeatOption[] {
@@ -443,7 +501,7 @@ function requireValidAction(
   if (!isValid) throw new RoomError('INVALID_ACTION');
 }
 
-function requireStage(game: DualGame, stage: DualGame['stage']) {
+export function requireStage(game: DualGame, stage: DualGame['stage']) {
   if (game.stage !== stage) throw new RoomError('INVALID_PHASE');
 }
 
@@ -642,7 +700,7 @@ export function getGoldBabySeats(
   });
 }
 
-function createDetector(
+export function createDetector(
   game: DualGame,
   board: DualBoardConfiguration,
 ): VictoryDetector {
@@ -656,25 +714,65 @@ function createDetector(
   };
 }
 
-/** Adds what the latest resolution brought to the log. */
-function withWindow(
+/** All causes of a death count: poison among them always takes the gun. */
+export function mayShootAfter(
+  card: GameCard,
+  causes: readonly DeathCause[],
+  board: DualBoardConfiguration,
+): boolean {
+  return (
+    GUN_ROLES.includes(card.roleId) &&
+    (card.resources.shot ?? 0) > 0 &&
+    !causes.includes('poison') &&
+    (!causes.includes('bomb') ||
+      board.ruleSelections[BOMB_SKILLS_FIELD] === 'kept')
+  );
+}
+
+function getNextShooterKey(
   game: DualGame,
+  board: DualBoardConfiguration,
   window: SettlementWindow,
-  settledBefore: number,
+): string | null {
+  // Whoever dies at night decides after the dawn, not before.
+  if (window.status !== 'ready' || window.kind === 'night') return null;
+  const waiting = window.kind === 'shots' ? game.pendingShotKeys : [];
+  const dying = window.deaths
+    .filter((death) =>
+      mayShootAfter(getCard(game, death.key), death.causes, board),
+    )
+    .map((death) => death.key);
+  return (
+    [...waiting, ...dying].find((key) => !game.decidedShotKeys.includes(key)) ??
+    null
+  );
+}
+
+/** Takes over a resolved window, with the log entries that it brought. */
+export function withWindow(
+  game: DualGame,
+  board: DualBoardConfiguration,
+  window: SettlementWindow,
 ): DualGame {
-  const settled = window.effects.filter((effect) => effect.status !== 'queued');
+  const isSettled = (effect: Effect) => effect.status !== 'queued';
+  const settledBefore = game.window?.effects.filter(isSettled).length ?? 0;
+  const shooterKey = getNextShooterKey(game, board, window);
   return {
     ...game,
-    stage: 'settling',
+    stage: shooterKey ? 'shooting' : 'settling',
+    shooterKey,
     window,
     decisiveWinner: game.decisiveWinner ?? window.candidate?.winner ?? null,
     log: [
       ...game.log,
-      ...settled.slice(settledBefore).map((effect) => ({
-        type: 'effect' as const,
-        round: game.round,
-        effect,
-      })),
+      ...window.effects
+        .filter(isSettled)
+        .slice(settledBefore)
+        .map((effect) => ({
+          type: 'effect' as const,
+          round: game.round,
+          effect,
+        })),
       ...(window.candidate
         ? [
             {
@@ -688,7 +786,21 @@ function withWindow(
   };
 }
 
-function spend(
+export function openWindow(
+  game: DualGame,
+  board: DualBoardConfiguration,
+  kind: WindowKind,
+  effects: readonly NewEffect[],
+): DualGame {
+  const fresh = { ...game, window: null, decidedShotKeys: [] };
+  return withWindow(
+    fresh,
+    board,
+    openSettlement(kind, effects, createDetector(fresh, board)),
+  );
+}
+
+export function spend(
   cards: readonly GameCard[],
   key: string,
   resource: ResourceId,
@@ -726,7 +838,7 @@ export function settleNight(
     attackedSeat === null ? null : getActiveCard(game, attackedSeat);
   const poisoned =
     poisonedSeat === null ? null : getActiveCard(game, poisonedSeat);
-  const effects: Omit<Effect, 'status'>[] = [];
+  const effects: NewEffect[] = [];
   let { cards } = game;
   let { delayedDeaths } = game;
   const log: GameLogEntry[] = stepIds.map((stepId) => {
@@ -764,7 +876,7 @@ export function settleNight(
     if (isDelayed) {
       delayedDeaths = [
         ...delayedDeaths,
-        { key: poisoned.key, round: game.round },
+        { key: poisoned.key, cause: 'poison', round: game.round },
       ];
       log.push({ type: 'delayed', round: game.round, key: poisoned.key });
     } else {
@@ -798,11 +910,7 @@ export function settleNight(
     cursedSeat: targetOf('crow'),
     log: [...game.log, ...log],
   };
-  return withWindow(
-    next,
-    openSettlement('night', effects, createDetector(next, board)),
-    0,
-  );
+  return openWindow(next, board, 'night', effects);
 }
 
 export function continueAfterCandidate(
@@ -811,18 +919,15 @@ export function continueAfterCandidate(
 ): DualGame {
   requireStage(game, 'settling');
   if (game.window?.status !== 'candidate') throw new RoomError('INVALID_PHASE');
-  const settledBefore = game.window.effects.filter(
-    (effect) => effect.status !== 'queued',
-  ).length;
   return withWindow(
     game,
+    board,
     continueSettlement(game.window, createDetector(game, board)),
-    settledBefore,
   );
 }
 
 /** Wakes the lower card wherever the upper one is gone. */
-function wakeLowerCards(
+export function wakeLowerCards(
   cards: readonly GameCard[],
   waitingKeys: readonly string[],
 ): GameCard[] {
@@ -837,7 +942,7 @@ function wakeLowerCards(
   });
 }
 
-function startNight(game: DualGame): DualGame {
+export function startNight(game: DualGame): DualGame {
   return {
     ...game,
     round: game.round + 1,
@@ -849,167 +954,9 @@ function startNight(game: DualGame): DualGame {
     cursedSeat: null,
     pendingShotKeys: [],
     window: null,
-  };
-}
-
-/**
- * Makes the settled deaths real and public. A night leads into the day; deaths
- * at the end of a day lead into the next night.
- */
-export function announceSettlement(game: DualGame): DualGame {
-  requireStage(game, 'settling');
-  const { window } = game;
-  if (window?.status !== 'ready') throw new RoomError('INVALID_PHASE');
-
-  const deadKeys = window.deaths.map((death) => death.key);
-  const cards = game.cards.map((card) =>
-    deadKeys.includes(card.key) ? { ...card, status: 'dead' as const } : card,
-  );
-  const pendingShotKeys = window.deaths
-    .filter((death) => {
-      const card = getCard(game, death.key);
-      return (
-        window.phase === 'night' &&
-        GUN_ROLES.includes(card.roleId) &&
-        (card.resources.shot ?? 0) > 0 &&
-        !death.causes.includes('poison')
-      );
-    })
-    .map((death) => death.key);
-  const elderAction = game.actions.elder?.action;
-  const announced: DualGame = {
-    ...game,
-    stage: 'day',
-    cards: wakeLowerCards(cards, pendingShotKeys),
-    pendingShotKeys,
-    window: null,
-    announcement: {
-      round: game.round,
-      phase: window.phase,
-      // Sorted, because the order of deaths must not become public.
-      deadSeats: [
-        ...new Set(deadKeys.map((key) => getCard(game, key).seat)),
-      ].sort((first, second) => first - second),
-      silencedSeat:
-        window.phase === 'night' && elderAction?.kind === 'target'
-          ? elderAction.seat
-          : null,
-    },
-    log: [
-      ...game.log,
-      { type: 'announced', round: game.round, phase: window.phase, deadKeys },
-    ],
-  };
-  return window.phase === 'day' ? startNight(announced) : announced;
-}
-
-/** Ends the day. Deaths that were waiting for the speeches happen first. */
-export function endDay(
-  game: DualGame,
-  board: DualBoardConfiguration,
-): DualGame {
-  requireStage(game, 'day');
-  const due = game.delayedDeaths.filter(
-    (death) =>
-      death.round <= game.round && getCard(game, death.key).status !== 'dead',
-  );
-  const next = { ...game, delayedDeaths: [] };
-  if (due.length === 0) return startNight(next);
-
-  return withWindow(
-    next,
-    openSettlement(
-      'day',
-      due.map((death) => ({
-        type: 'poison',
-        targetKeys: [death.key],
-        isPrevented: false,
-      })),
-      createDetector(next, board),
-    ),
-    0,
-  );
-}
-
-/**
- * The host's administrator right: repairs one card. During a night the game
- * returns to the first step whose information this changes.
- */
-export function correctCard(
-  game: DualGame,
-  board: DualBoardConfiguration,
-  key: string,
-  after: { roleId: string; status: CardStatus },
-): DualGame {
-  if (game.stage !== 'night' && game.stage !== 'day') {
-    throw new RoomError('INVALID_PHASE');
-  }
-  const card = getCard(game, key);
-  getDualCard(after.roleId);
-  const before = { roleId: card.roleId, status: card.status };
-  if (before.roleId === after.roleId && before.status === after.status) {
-    return game;
-  }
-  const isUpperAlive = game.cards.some(
-    (other) =>
-      other.seat === card.seat &&
-      other.slot === 'upper' &&
-      other.status !== 'dead',
-  );
-  const allowed: readonly CardStatus[] =
-    card.slot === 'lower' && isUpperAlive
-      ? ['dormant', 'dead']
-      : ['active', 'dead'];
-  if (!allowed.includes(after.status)) throw new RoomError('INVALID_ACTION');
-
-  const changed = game.cards.map((other) => {
-    if (other.key === key) {
-      return after.roleId === card.roleId
-        ? { ...other, status: after.status }
-        : createCard(card.seat, card.slot, after.roleId, after.status);
-    }
-    // Bringing an upper card back puts the lower one to sleep again.
-    return card.slot === 'upper' &&
-      after.status === 'active' &&
-      other.seat === card.seat &&
-      other.status === 'active'
-      ? { ...other, status: 'dormant' as const }
-      : other;
-  });
-  const next: DualGame = {
-    ...game,
-    cards: wakeLowerCards(changed, game.pendingShotKeys),
-    pendingShotKeys: game.pendingShotKeys.filter((other) => other !== key),
-    delayedDeaths: game.delayedDeaths.filter((death) => death.key !== key),
-    log: [
-      ...game.log,
-      { type: 'corrected', round: game.round, key, before, after },
-    ],
-  };
-  if (game.stage !== 'night') return next;
-
-  const stepIds = getNightStepIds(game.round, board);
-  const actorsOf = (state: DualGame, stepId: NightStepId) =>
-    getStepActors(state, stepId)
-      .map((actor) => actor.key)
-      .join();
-  const changedIndex = stepIds
-    .slice(0, game.stepIndex)
-    .findIndex(
-      (stepId) =>
-        actorsOf(game, stepId) !== actorsOf(next, stepId) ||
-        (game.actions[stepId] !== undefined &&
-          game.actions[stepId].basis !==
-            JSON.stringify(getStepPanel(next, board, stepId))),
-    );
-  const actions = { ...next.actions };
-  const restartIndex = changedIndex < 0 ? game.stepIndex : changedIndex;
-  stepIds.slice(restartIndex).forEach((stepId) => delete actions[stepId]);
-  return {
-    ...next,
-    actions,
-    wolfProposal: actions['wolf-team'] ? next.wolfProposal : null,
-    stepIndex: restartIndex,
+    shooterKey: null,
+    vote: null,
+    prince: { ...game.prince, offer: null },
   };
 }
 

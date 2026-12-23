@@ -1,0 +1,159 @@
+import { useState } from 'react';
+
+import type { SeatOption } from '../../domain/dual/game';
+import { SeatPicker } from './SeatPicker';
+
+interface FormProps {
+  names: ReadonlyMap<number, string>;
+  isBusy: boolean;
+}
+
+export function ShotForm({
+  seats,
+  names,
+  isBusy,
+  onSubmit,
+}: FormProps & {
+  seats: readonly SeatOption[];
+  onSubmit: (targetSeat: number | null) => void;
+}) {
+  const [seat, setSeat] = useState<number | null>(null);
+
+  return (
+    <div className="night-form">
+      <SeatPicker
+        label="选择开枪的目标"
+        options={seats}
+        names={names}
+        selectedSeat={seat}
+        onSelect={setSeat}
+      />
+      <div className="night-form__actions">
+        <button
+          className="primary-button"
+          type="button"
+          disabled={isBusy || seat === null}
+          onClick={() => onSubmit(seat)}
+        >
+          {seat === null ? '请先选择一名玩家' : `向 ${seat} 号开枪`}
+        </button>
+        <button
+          className="secondary-button"
+          type="button"
+          disabled={isBusy}
+          onClick={() => onSubmit(null)}
+        >
+          不开枪
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function VoteForm({
+  candidates,
+  names,
+  hasVoted,
+  ownTarget,
+  isBusy,
+  onSubmit,
+}: FormProps & {
+  candidates: readonly number[];
+  hasVoted: boolean;
+  ownTarget: number | null;
+  onSubmit: (targetSeat: number | null) => void;
+}) {
+  const [seat, setSeat] = useState<number | null>(ownTarget);
+
+  return (
+    <div className="night-form">
+      {hasVoted ? (
+        <p className="night-form__result">
+          {ownTarget === null ? '你已弃票。' : `你投了 ${ownTarget} 号。`}
+          计票前可以更改。
+        </p>
+      ) : null}
+      <SeatPicker
+        label="选择要放逐的玩家"
+        options={candidates.map((candidate) => ({
+          seat: candidate,
+          blockedBy: null,
+        }))}
+        names={names}
+        selectedSeat={seat}
+        onSelect={setSeat}
+      />
+      <div className="night-form__actions">
+        <button
+          className="primary-button"
+          type="button"
+          disabled={isBusy || seat === null}
+          onClick={() => onSubmit(seat)}
+        >
+          {seat === null ? '请先选择一名玩家' : `投给 ${seat} 号`}
+        </button>
+        <button
+          className="secondary-button"
+          type="button"
+          disabled={isBusy}
+          onClick={() => onSubmit(null)}
+        >
+          弃票
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** A skill that is either used now or not. */
+export function SkillChoice({
+  description,
+  useLabel,
+  passLabel,
+  isBusy,
+  onChoose,
+}: {
+  description: string;
+  useLabel: string;
+  passLabel: string;
+  isBusy: boolean;
+  onChoose: (isUsed: boolean) => void;
+}) {
+  return (
+    <div className="night-form">
+      <p className="night-form__info">{description}</p>
+      <div className="night-form__actions">
+        <button
+          className="primary-button"
+          type="button"
+          disabled={isBusy}
+          onClick={() => onChoose(true)}
+        >
+          {useLabel}
+        </button>
+        <button
+          className="secondary-button"
+          type="button"
+          disabled={isBusy}
+          onClick={() => onChoose(false)}
+        >
+          {passLabel}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export const PRINCE_TEXT = {
+  description:
+    '发动后翻牌，这次投票作废，定序王子额外发言一次，然后重新投票。每局只能用一次。',
+  useLabel: '发动，重新投票',
+  passLabel: '不发动',
+};
+
+export const IDIOT_TEXT = {
+  description:
+    '翻牌后免疫这次放逐，仍然可以发言，但以后不能投票。不翻牌则正常死亡。',
+  useLabel: '翻牌，免疫放逐',
+  passLabel: '不翻牌',
+};

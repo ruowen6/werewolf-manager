@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import type { CardStatus } from '../../domain/dual/game';
+import { GUN_ROLES, type CardStatus } from '../../domain/dual/game';
 import type { HostGameCard } from '../../domain/rooms/gateway';
 import { formatCard, STATUS_LABELS } from './game-text';
 
@@ -11,7 +11,11 @@ interface CorrectCardDialogProps {
   /** A lower card stays asleep while the upper one lives. */
   isUpperAlive: boolean;
   onCancel: () => void;
-  onConfirm: (change: { roleId: string; status: CardStatus }) => void;
+  onConfirm: (change: {
+    roleId: string;
+    status: CardStatus;
+    allowsSkill: boolean;
+  }) => void;
 }
 
 export function CorrectCardDialog({
@@ -25,9 +29,13 @@ export function CorrectCardDialog({
   const roleFieldId = useId();
   const [roleId, setRoleId] = useState(card.roleId);
   const [status, setStatus] = useState(card.status);
+  const [allowsSkill, setAllowsSkill] = useState<boolean | null>(null);
   const aliveStatus: CardStatus =
     card.slot === 'lower' && isUpperAlive ? 'dormant' : 'active';
   const isUnchanged = roleId === card.roleId && status === card.status;
+  // Asked every time; the reason for such a death is not known to the app.
+  const asksForSkill =
+    GUN_ROLES.includes(roleId) && card.status !== 'dead' && status === 'dead';
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -80,6 +88,22 @@ export function CorrectCardDialog({
               </label>
             ))}
           </fieldset>
+          {asksForSkill ? (
+            <fieldset>
+              <legend>死亡后可以开枪吗？</legend>
+              {[true, false].map((option) => (
+                <label key={String(option)}>
+                  <input
+                    type="radio"
+                    name={`${roleFieldId}-skill`}
+                    checked={allowsSkill === option}
+                    onChange={() => setAllowsSkill(option)}
+                  />
+                  {option ? '可以' : '不可以'}
+                </label>
+              ))}
+            </fieldset>
+          ) : null}
         </div>
         <div className="confirm-dialog__actions">
           <button className="secondary-button" type="button" onClick={onCancel}>
@@ -88,8 +112,14 @@ export function CorrectCardDialog({
           <button
             className="primary-button"
             type="button"
-            disabled={isUnchanged}
-            onClick={() => onConfirm({ roleId, status })}
+            disabled={isUnchanged || (asksForSkill && allowsSkill === null)}
+            onClick={() =>
+              onConfirm({
+                roleId,
+                status,
+                allowsSkill: asksForSkill && allowsSkill === true,
+              })
+            }
           >
             确认更正
           </button>

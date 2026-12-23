@@ -5,18 +5,26 @@
  * closes. Reaching a victory condition pauses the window; it never ends a game.
  */
 
-export type EffectType = 'wolf-attack' | 'poison';
+export type EffectType = 'wolf-attack' | 'poison' | 'shot' | 'bomb' | 'exile';
 export type DeathCause = EffectType;
 export type Winner = 'good' | 'wolf';
 export type Outcome = Winner | 'draw' | 'third-party';
 
+/** What a window settles, which also decides what follows once it closes. */
+export type WindowKind = 'night' | 'shots' | 'bomb' | 'rogue' | 'exile';
+
 export interface Effect {
   type: EffectType;
+  /** Several targets of one effect die at the same moment. */
   targetKeys: readonly string[];
   /** An antidote was used on this attack. */
   isPrevented: boolean;
   status: 'queued' | 'resolved' | 'prevented';
 }
+
+export type NewEffect = Pick<Effect, 'type' | 'targetKeys'> & {
+  isPrevented?: boolean;
+};
 
 export interface PendingDeath {
   key: string;
@@ -30,12 +38,14 @@ export interface VictoryCandidate {
 }
 
 export interface SettlementWindow {
-  phase: 'night' | 'day';
+  kind: WindowKind;
   status: 'candidate' | 'ready';
   effects: readonly Effect[];
   /** In the order in which the cards died. */
   deaths: readonly PendingDeath[];
   candidate: VictoryCandidate | null;
+  /** Shots fired while it was open. They become public when it closes. */
+  shots: readonly { bySeat: number; targetSeat: number }[];
 }
 
 export type VictoryDetector = (
@@ -83,19 +93,36 @@ function resolve(
   return { ...window, status: 'ready', effects, deaths, candidate: null };
 }
 
+function toQueued(effect: NewEffect): Effect {
+  return { isPrevented: false, ...effect, status: 'queued' };
+}
+
 export function openSettlement(
-  phase: SettlementWindow['phase'],
-  effects: readonly Omit<Effect, 'status'>[],
+  kind: WindowKind,
+  effects: readonly NewEffect[],
   detect: VictoryDetector,
 ): SettlementWindow {
   return resolve(
     {
-      phase,
+      kind,
       status: 'ready',
-      effects: effects.map((effect) => ({ ...effect, status: 'queued' })),
+      effects: effects.map(toQueued),
       deaths: [],
       candidate: null,
+      shots: [],
     },
+    detect,
+  );
+}
+
+/** A death skill adds to the window that its owner died in. */
+export function addEffect(
+  window: SettlementWindow,
+  effect: NewEffect,
+  detect: VictoryDetector,
+): SettlementWindow {
+  return resolve(
+    { ...window, effects: [...window.effects, toQueued(effect)] },
     detect,
   );
 }

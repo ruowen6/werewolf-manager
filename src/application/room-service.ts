@@ -3,19 +3,29 @@ import {
   type BoardConfiguration,
   type HostConfigurationSetup,
 } from '../domain/rooms/board';
+import { correctCard } from '../domain/dual/corrections';
+import {
+  castBallot,
+  closeSettlement,
+  continueDay,
+  decideIdiot,
+  decidePrince,
+  decideShot,
+  getExiledIdiot,
+  getPrinceCard,
+} from '../domain/dual/day';
 import {
   advanceNight,
-  announceSettlement,
   confirmWolfProposal,
   continueAfterCandidate,
-  correctCard,
-  endDay,
   endGame,
+  getCard,
   HOST_SEAT,
   returnToPreviousStep,
   setHostAction,
   settleNight,
   submitPlayerAction,
+  type DualGame,
 } from '../domain/dual/game';
 import type { RandomSource } from '../domain/rooms/dealing';
 import { RoomError, type RoomErrorCode } from '../domain/rooms/errors';
@@ -302,6 +312,52 @@ export class RoomService {
             action: command.action,
           }),
         );
+      case 'castBallot':
+        return changeGameAsPlayer(state, (game) =>
+          castBallot(
+            game,
+            getPlayer(state, playerId).seatNumber,
+            command.targetSeat,
+          ),
+        );
+      case 'submitShot':
+        return changeGameAsPlayer(state, (game, board) => {
+          this.#requireSeat(
+            state,
+            playerId,
+            game.stage === 'shooting' && game.shooterKey
+              ? getCard(game, game.shooterKey).seat
+              : null,
+          );
+          return decideShot(game, board, command.targetSeat);
+        });
+      case 'submitPrince':
+        return changeGameAsPlayer(state, (game) => {
+          this.#requireSeat(state, playerId, this.#getPrinceSeat(game));
+          return decidePrince(game, command.isUsed);
+        });
+      case 'submitIdiot':
+        return changeGameAsPlayer(state, (game, board) => {
+          this.#requireSeat(
+            state,
+            playerId,
+            getExiledIdiot(game)?.seat ?? null,
+          );
+          return decideIdiot(game, board, command.isRevealed);
+        });
+    }
+  }
+
+  #getPrinceSeat(game: DualGame): number | null {
+    return game.prince.offer === 'open'
+      ? (getPrinceCard(game)?.seat ?? null)
+      : null;
+  }
+
+  /** Refuses alike whether somebody else may act or nobody can. */
+  #requireSeat(state: RoomState, playerId: string, seat: number | null) {
+    if (getPlayer(state, playerId).seatNumber !== seat) {
+      throw new RoomError('NOT_YOUR_TURN');
     }
   }
 
@@ -347,15 +403,34 @@ export class RoomService {
         return changeGameAsHost(state, settleNight);
       case 'continueAfterCandidate':
         return changeGameAsHost(state, continueAfterCandidate);
-      case 'announceSettlement':
-        return changeGameAsHost(state, announceSettlement);
-      case 'endDay':
-        return changeGameAsHost(state, endDay);
+      case 'closeSettlement':
+        return changeGameAsHost(state, closeSettlement);
+      case 'continueDay':
+        return changeGameAsHost(state, (game, board) =>
+          continueDay(game, board, command.step, command.passIfMissing),
+        );
+      case 'setShot':
+        return changeGameAsHost(state, (game, board) =>
+          decideShot(game, board, command.targetSeat),
+        );
+      case 'setPrince':
+        return changeGameAsHost(state, (game) =>
+          decidePrince(game, command.isUsed),
+        );
+      case 'setIdiot':
+        return changeGameAsHost(state, (game, board) =>
+          decideIdiot(game, board, command.isRevealed),
+        );
+      case 'setBallot':
+        return changeGameAsHost(state, (game) =>
+          castBallot(game, command.seat, command.targetSeat),
+        );
       case 'correctCard':
         return changeGameAsHost(state, (game, board) =>
           correctCard(game, board, command.cardKey, {
             roleId: command.roleId,
             status: command.status,
+            allowsSkill: command.allowsSkill,
           }),
         );
       case 'undoGame':

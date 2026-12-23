@@ -1,11 +1,16 @@
+import type { PublicStage } from '../dual/day';
 import type {
-  Announcement,
   CardSlot,
   CardStatus,
+  DayStep,
+  DayVote,
   DelayedDeath,
+  DualGame,
   GameLogEntry,
   NightAction,
+  PublicNews,
   ResourceId,
+  SeatOption,
   StepPanel,
   WolfProposal,
 } from '../dual/game';
@@ -65,13 +70,26 @@ export interface PlayerSeat {
   isOut: boolean;
 }
 
-/** The same for every player, except for their own `turn`. */
+export interface PlayerVoteView {
+  stage: 'first' | 'pk';
+  candidates: readonly number[];
+  /** How many have voted, not who or for whom. */
+  votedCount: number;
+  voterCount: number;
+  canVote: boolean;
+  hasVoted: boolean;
+  ownTarget: number | null;
+}
+
+/** The same for every player, except for their own `turn` and ballot. */
 export interface PlayerGameView {
   round: number;
-  stage: 'night' | 'settling' | 'day' | 'over';
+  stage: PublicStage;
   step: { number: number; total: number; actorName: string } | null;
   seats: readonly PlayerSeat[];
-  announcement: Announcement | null;
+  /** Since the last dawn. */
+  news: readonly PublicNews[];
+  vote: PlayerVoteView | null;
   outcome: Outcome | null;
   turn: 'none' | 'open' | 'done';
 }
@@ -162,7 +180,14 @@ export type InspectionResult = { seat: number } & (
 );
 
 /** What one player may know and choose while their card is called. */
-export interface PlayerTurn {
+export type PlayerTurn =
+  | NightTurn
+  | { kind: 'shot'; cardName: string; seats: readonly SeatOption[] }
+  | { kind: 'prince'; cardName: string; isDeclined: boolean }
+  | { kind: 'idiot'; cardName: string };
+
+export interface NightTurn {
+  kind: 'night';
   stepId: NightStepId;
   actorName: string;
   cardName: string;
@@ -204,14 +229,27 @@ export interface HostGameStep {
 /** Everything about the running game. For the host only. */
 export interface HostGameView {
   round: number;
-  stage: 'night' | 'settling' | 'day' | 'over';
+  stage: DualGame['stage'];
+  dayStep: DayStep;
   steps: readonly HostGameStep[];
   stepIndex: number;
   cards: readonly HostGameCard[];
   goldBabySeats: readonly number[];
   roleChoices: readonly { id: string; name: string }[];
   settlement: SettlementWindow | null;
-  announcement: Announcement | null;
+  shooter: { key: string; seats: readonly SeatOption[] } | null;
+  vote:
+    | (DayVote & {
+        voters: readonly number[];
+        candidates: readonly number[];
+      })
+    | null;
+  /** The sequence prince who may still annul the count. */
+  prince: { key: string; offer: 'open' | 'declined' } | null;
+  /** The exiled idiot who has to decide. */
+  idiotKey: string | null;
+  armedBomb: DualGame['armedBomb'];
+  news: readonly PublicNews[];
   cursedSeat: number | null;
   delayedDeaths: readonly DelayedDeath[];
   pendingShotKeys: readonly string[];
@@ -246,13 +284,19 @@ export type HostCommand =
   | { type: 'previousNightStep' }
   | { type: 'settleNight' }
   | { type: 'continueAfterCandidate' }
-  | { type: 'announceSettlement' }
-  | { type: 'endDay' }
+  | { type: 'closeSettlement' }
+  | { type: 'continueDay'; step: DayStep; passIfMissing: boolean }
+  /** The following decide for somebody, or with the host's own card. */
+  | { type: 'setShot'; targetSeat: number | null }
+  | { type: 'setPrince'; isUsed: boolean }
+  | { type: 'setIdiot'; isRevealed: boolean }
+  | { type: 'setBallot'; seat: number; targetSeat: number | null }
   | {
       type: 'correctCard';
       cardKey: string;
       roleId: string;
       status: CardStatus;
+      allowsSkill: boolean;
     }
   | { type: 'undoGame' }
   | { type: 'endGame'; outcome: Outcome };
@@ -263,7 +307,11 @@ export type PlayerCommand =
   | { type: 'confirmHand'; upperIndex: HandIndex }
   | { type: 'reopenHand' }
   | { type: 'acknowledgeGoldBaby' }
-  | { type: 'submitNightAction'; stepId: NightStepId; action: NightAction };
+  | { type: 'submitNightAction'; stepId: NightStepId; action: NightAction }
+  | { type: 'submitShot'; targetSeat: number | null }
+  | { type: 'submitPrince'; isUsed: boolean }
+  | { type: 'submitIdiot'; isRevealed: boolean }
+  | { type: 'castBallot'; targetSeat: number | null };
 
 export interface IdempotentOptions {
   /** Defaults to a fresh key per call; retries of one call reuse its key. */

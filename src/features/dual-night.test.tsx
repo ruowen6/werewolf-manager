@@ -159,7 +159,13 @@ describe('夜间：上帝控制台', () => {
   });
 
   it('可以更正一张牌，也可以撤销', async () => {
-    const { host, game } = await startGame(() => true);
+    const { host, game } = await startGame(
+      // A gun card would also ask whether it may shoot.
+      (candidate) =>
+        !['hunter', 'wolf_king'].includes(
+          candidate.cards.find((card) => card.key === '2:upper')?.roleId ?? '',
+        ),
+    );
     const card = game.cards.find((candidate) => candidate.key === '2:upper');
     renderRoute('/host', host);
     fireEvent.click(
@@ -208,7 +214,7 @@ describe('夜间：上帝控制台', () => {
     fireEvent.click(screen.getByRole('button', { name: '天亮，公布结果' }));
     expect(
       await screen.findByRole('heading', {
-        name: '天亮了。昨夜死亡的是 3 号玩家。',
+        name: /^天亮了。昨夜死亡的是 3 号玩家。请死亡的玩家发表遗言。/,
       }),
     ).toBeVisible();
   });
@@ -238,9 +244,8 @@ describe('夜间：上帝控制台', () => {
     expect(
       await screen.findByRole('button', { name: '念完了，下一环节' }),
     ).toBeEnabled();
-    expect((await playerAt(wolf).getMyTurn())?.action).toEqual({
-      kind: 'target',
-      seat: 4,
+    expect(await playerAt(wolf).getMyTurn()).toMatchObject({
+      action: { kind: 'target', seat: 4 },
     });
   });
 

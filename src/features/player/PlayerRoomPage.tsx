@@ -33,6 +33,13 @@ interface PlayerRoomPageProps {
 function getPhaseCopy(room: PlayerRoomView) {
   const seat = room.player.seatNumber;
   if (room.phase === 'playing') {
+    if (room.game?.stage === 'over') {
+      return {
+        title: `${seat} 号 · 游戏结束`,
+        description: '本局已经结束，等待上帝开始新的房间。',
+        status: '游戏结束',
+      };
+    }
     return {
       title: `${seat} 号 · 游戏进行中`,
       description: '听上帝念词，轮到你时在这里行动。',

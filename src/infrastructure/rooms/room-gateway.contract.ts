@@ -599,13 +599,16 @@ export function describeRoomGatewayContract(
         expected.length,
       );
       expect(await player.resumePlayerRoom()).toMatchObject({
-        game: { stage: 'settling', announcement: null },
+        game: { stage: 'settling', news: [] },
       });
       expect((await handOf(player)).statuses).toEqual(['active', 'dormant']);
 
-      await run(host, { type: 'announceSettlement' });
+      await run(host, { type: 'closeSettlement' });
       expect(await player.resumePlayerRoom()).toMatchObject({
-        game: { stage: 'day', announcement: { deadSeats: expected } },
+        game: {
+          stage: 'dawn',
+          news: [{ type: 'night', deadSeats: expected }],
+        },
       });
     });
 
@@ -619,10 +622,135 @@ export function describeRoomGatewayContract(
         roleId:
           before.cards.find((card) => card.key === '2:upper')?.roleId ?? '',
         status: 'dead',
+        allowsSkill: false,
       });
       expect((await host.getHostGame()).canUndo).toBe(true);
       await run(host, { type: 'undoGame' });
       expect(await host.getHostGame()).toEqual(before);
+    });
+
+    /** Goes through the night without any choice, up to the first speeches. */
+    async function votingRoom() {
+      const opened = await playingRoom();
+      await goToEndOfNight(opened.host);
+      await run(opened.host, { type: 'settleNight' });
+      await run(opened.host, { type: 'closeSettlement' });
+      for (const step of ['dawn', 'speeches'] as const) {
+        await run(opened.host, {
+          type: 'continueDay',
+          step,
+          passIfMissing: false,
+        });
+      }
+      return opened;
+    }
+
+    async function goToEndOfNight(host: RoomGateway) {
+      for (;;) {
+        const game = await host.getHostGame();
+        const step = game.steps[game.stepIndex];
+        if (!step) return;
+        await run(host, {
+          type: 'advanceNight',
+          stepId: step.id,
+          passIfMissing: true,
+        });
+      }
+    }
+
+    it('投票：每人投自己的票，计票前别人只知道投了几张', async () => {
+      const { host, players } = await votingRoom();
+      const [first, second] = players as [RoomGateway, RoomGateway];
+      const voted = await first.runPlayerCommand({
+        type: 'castBallot',
+        targetSeat: 5,
+      });
+      expect(voted?.game?.vote).toMatchObject({
+        hasVoted: true,
+        ownTarget: 5,
+        votedCount: 1,
+        voterCount: 7,
+      });
+      const seen = (await second.resumePlayerRoom())?.game;
+      expect(seen?.vote).toMatchObject({ hasVoted: false, votedCount: 1 });
+      expect(seen?.news.some((item) => item.type === 'vote')).toBe(false);
+      expect((await host.getHostGame()).vote?.ballots).toEqual({ 2: 5 });
+
+      await expectCode(
+        run(host, { type: 'continueDay', step: 'vote', passIfMissing: false }),
+        'ACTION_MISSING',
+      );
+      await run(host, { type: 'setBallot', seat: 3, targetSeat: 5 });
+      await run(host, {
+        type: 'continueDay',
+        step: 'vote',
+        passIfMissing: true,
+      });
+      expect((await second.resumePlayerRoom())?.game).toMatchObject({
+        stage: 'vote-result',
+        news: [
+          { type: 'night' },
+          {
+            type: 'vote',
+            record: {
+              totals: [{ seat: 5, votes: 2, voterSeats: [2, 3] }],
+              abstainedSeats: [1, 4, 5, 6, 7],
+            },
+          },
+        ],
+      });
+    });
+
+    it('白天：等待死后技能时，别人的画面没有任何变化', async () => {
+      const seen = new Set<string>();
+      for (let attempt = 0; attempt < 80 && seen.size < 2; attempt += 1) {
+        const { host, players } = await votingRoom();
+        const game = await host.getHostGame();
+        const gun = game.cards.find(
+          (card) =>
+            card.slot === 'upper' &&
+            card.status === 'active' &&
+            ['hunter', 'wolf_king'].includes(card.roleId),
+        );
+        const plain = game.cards.find(
+          (card) => card.slot === 'upper' && card.roleId === 'elder',
+        );
+        const target = seen.has('gun') ? plain : gun;
+        if (!target || game.victory.good || game.victory.wolf) continue;
+
+        await run(host, {
+          type: 'setBallot',
+          seat: 1,
+          targetSeat: target.seat,
+        });
+        await run(host, {
+          type: 'continueDay',
+          step: 'vote',
+          passIfMissing: true,
+        });
+        const watcher = players[target.seat === 2 ? 1 : 0] as RoomGateway;
+        const before = await watcher.resumePlayerRoom();
+        if (before?.game?.turn !== 'none') continue;
+        await run(host, {
+          type: 'continueDay',
+          step: 'vote-result',
+          passIfMissing: true,
+        });
+        const after = await host.getHostGame();
+        if (after.settlement?.candidate) continue;
+        expect(after.stage).toBe(target === gun ? 'shooting' : 'settling');
+        expect(await watcher.resumePlayerRoom()).toEqual(before);
+        await expectCode(
+          watcher.runPlayerCommand({ type: 'submitShot', targetSeat: null }),
+          'NOT_YOUR_TURN',
+        );
+        if (target === gun) {
+          const shooter = players[target.seat - 2] as RoomGateway;
+          expect(await shooter.getMyTurn()).toMatchObject({ kind: 'shot' });
+        }
+        seen.add(target === gun ? 'gun' : 'plain');
+      }
+      expect([...seen].sort()).toEqual(['gun', 'plain']);
     });
   });
 }

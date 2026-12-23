@@ -5,7 +5,16 @@ import {
   type DualHandState,
 } from '../dual/hands';
 import {
+  getExiledIdiot,
+  getPrinceCard,
+  getPublicStage,
+  getShotOptions,
+  getVoteCandidates,
+  getVoters,
+} from '../dual/day';
+import {
   getActiveCard,
+  getCard,
   getCardGroup,
   getCurrentStepId,
   getGoldBabySeats,
@@ -38,6 +47,7 @@ import type {
   PlayerGameView,
   PlayerRoomView,
   PlayerTurn,
+  PlayerVoteView,
   PrivateCard,
   PrivateHand,
   PrivateIdentity,
@@ -308,6 +318,48 @@ export function toHostIdentities(
   };
 }
 
+function toPlayerVote(game: DualGame, seat: number): PlayerVoteView | null {
+  const { vote } = game;
+  if (!vote || getPublicStage(game) !== 'vote') return null;
+  const voters = getVoters(game);
+  return {
+    stage: vote.stage,
+    candidates: getVoteCandidates(game),
+    votedCount: voters.filter((voter) => voter in vote.ballots).length,
+    voterCount: voters.length,
+    canVote: voters.includes(seat),
+    hasVoted: seat in vote.ballots,
+    ownTarget: vote.ballots[seat] ?? null,
+  };
+}
+
+function getTurnState(
+  game: DualGame,
+  board: DualBoardConfiguration,
+  seat: number,
+): PlayerGameView['turn'] {
+  const stepId = getCurrentStepId(game, board);
+  if (stepId) {
+    if (!getStepActors(game, stepId).some((card) => card.seat === seat)) {
+      return 'none';
+    }
+    return game.actions[stepId] ? 'done' : 'open';
+  }
+  if (game.stage === 'shooting' && game.shooterKey) {
+    return getCard(game, game.shooterKey).seat === seat ? 'open' : 'none';
+  }
+  if (getExiledIdiot(game)?.seat === seat) return 'open';
+  if (
+    game.stage === 'day' &&
+    game.dayStep === 'vote-result' &&
+    game.prince.offer &&
+    getPrinceCard(game)?.seat === seat
+  ) {
+    return game.prince.offer === 'open' ? 'open' : 'done';
+  }
+  return 'none';
+}
+
 /** Never says who can act now, or whether anyone can. */
 function toPlayerGameView(
   room: RoomState,
@@ -316,15 +368,14 @@ function toPlayerGameView(
   if (!room.game || room.board.mode !== 'dual') return null;
   const { game, board } = getGame(room);
   const stepId = getCurrentStepId(game, board);
-  const stepIds = getNightStepIds(game.round, board);
 
   return {
     round: game.round,
-    stage: game.stage,
+    stage: getPublicStage(game),
     step: stepId
       ? {
           number: game.stepIndex + 1,
-          total: stepIds.length,
+          total: getNightStepIds(game.round, board).length,
           actorName: getNightStep(stepId).actorName,
         }
       : null,
@@ -337,14 +388,10 @@ function toPlayerGameView(
               ?.nickname ?? ''),
       isOut: isSeatOut(game, seatNumber),
     })),
-    announcement: game.announcement,
+    news: game.news,
+    vote: toPlayerVote(game, seat),
     outcome: game.outcome,
-    turn:
-      !stepId || !getStepActors(game, stepId).some((card) => card.seat === seat)
-        ? 'none'
-        : game.actions[stepId]
-          ? 'done'
-          : 'open',
+    turn: getTurnState(game, board, seat),
   };
 }
 
@@ -375,22 +422,37 @@ export function toPlayerTurn(
   if (!room.game || room.board.mode !== 'dual') return null;
   const { game, board } = getGame(room);
   const seat = getPlayer(room, playerId).seatNumber;
-  const stepId = getCurrentStepId(game, board);
+  if (getTurnState(game, board, seat) === 'none') return null;
+
+  if (game.stage === 'shooting' && game.shooterKey) {
+    return {
+      kind: 'shot',
+      cardName: getDualCard(getCard(game, game.shooterKey).roleId).name,
+      seats: getShotOptions(game),
+    };
+  }
   const card = getActiveCard(game, seat);
-  if (
-    !stepId ||
-    !card ||
-    !getStepActors(game, stepId).some((actor) => actor.key === card.key)
-  ) {
-    return null;
+  if (!card) return null;
+  const cardName = getDualCard(card.roleId).name;
+  if (game.stage === 'day') {
+    return game.dayStep === 'idiot'
+      ? { kind: 'idiot', cardName }
+      : {
+          kind: 'prince',
+          cardName,
+          isDeclined: game.prince.offer === 'declined',
+        };
   }
 
+  const stepId = getCurrentStepId(game, board);
+  if (!stepId) return null;
   const action = game.actions[stepId]?.action ?? null;
   const isWolfTeam = stepId === 'wolf-team';
   return {
+    kind: 'night',
     stepId,
     actorName: getNightStep(stepId).actorName,
-    cardName: getDualCard(card.roleId).name,
+    cardName,
     panel: getStepPanel(game, board, stepId),
     action,
     teammates: isWolfTeam
@@ -414,6 +476,7 @@ function getAbsence(
 
 export function toHostGameView(room: RoomState): HostGameView {
   const { game, board } = getGame(room);
+  const princeCard = getPrinceCard(game);
   const toCard = (card: GameCard) => ({
     key: card.key,
     seat: card.seat,
@@ -431,6 +494,7 @@ export function toHostGameView(room: RoomState): HostGameView {
   return {
     round: game.round,
     stage: game.stage,
+    dayStep: game.dayStep,
     stepIndex: game.stepIndex,
     steps: getNightStepIds(game.round, board).map((stepId) => {
       const step = getNightStep(stepId);
@@ -460,7 +524,24 @@ export function toHostGameView(room: RoomState): HostGameView {
       ({ id, name }) => ({ id, name }),
     ),
     settlement: game.window,
-    announcement: game.announcement,
+    shooter:
+      game.stage === 'shooting' && game.shooterKey
+        ? { key: game.shooterKey, seats: getShotOptions(game) }
+        : null,
+    vote: game.vote
+      ? {
+          ...game.vote,
+          voters: getVoters(game),
+          candidates: getVoteCandidates(game),
+        }
+      : null,
+    prince:
+      princeCard && game.prince.offer && game.dayStep === 'vote-result'
+        ? { key: princeCard.key, offer: game.prince.offer }
+        : null,
+    idiotKey: getExiledIdiot(game)?.key ?? null,
+    armedBomb: game.armedBomb,
+    news: game.news,
     cursedSeat: game.cursedSeat,
     delayedDeaths: game.delayedDeaths,
     pendingShotKeys: game.pendingShotKeys,

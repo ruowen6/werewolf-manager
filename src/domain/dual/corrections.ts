@@ -1,0 +1,126 @@
+import type { DualBoardConfiguration } from '../rooms/board';
+import { RoomError } from '../rooms/errors';
+import {
+  createCard,
+  getCard,
+  getStepActors,
+  getStepPanel,
+  GUN_ROLES,
+  openWindow,
+  wakeLowerCards,
+  type CardStatus,
+  type DualGame,
+  type GameCard,
+} from './game';
+import { getDualCard } from './hands';
+import { getNightStepIds, type NightStepId } from './night-steps';
+
+/**
+ * The host's administrator right: repairs one card. During a night the game
+ * returns to the first step whose information this changes.
+ */
+export function correctCard(
+  game: DualGame,
+  board: DualBoardConfiguration,
+  key: string,
+  after: {
+    roleId: string;
+    status: CardStatus;
+    /** For a gun card that is declared dead. */
+    allowsSkill?: boolean;
+  },
+): DualGame {
+  if (game.stage !== 'night' && game.stage !== 'day') {
+    throw new RoomError('INVALID_PHASE');
+  }
+  const card = getCard(game, key);
+  getDualCard(after.roleId);
+  const before = { roleId: card.roleId, status: card.status };
+  if (before.roleId === after.roleId && before.status === after.status) {
+    return game;
+  }
+  const isUpperAlive = game.cards.some(
+    (other) =>
+      other.seat === card.seat &&
+      other.slot === 'upper' &&
+      other.status !== 'dead',
+  );
+  const allowed: readonly CardStatus[] =
+    card.slot === 'lower' && isUpperAlive
+      ? ['dormant', 'dead']
+      : ['active', 'dead'];
+  if (!allowed.includes(after.status)) throw new RoomError('INVALID_ACTION');
+
+  const changed = game.cards.map((other) => {
+    if (other.key === key) {
+      return after.roleId === card.roleId
+        ? { ...other, status: after.status }
+        : createCard(card.seat, card.slot, after.roleId, after.status);
+    }
+    // Bringing an upper card back puts the lower one to sleep again.
+    return card.slot === 'upper' &&
+      after.status === 'active' &&
+      other.seat === card.seat &&
+      other.status === 'active'
+      ? { ...other, status: 'dormant' as const }
+      : other;
+  });
+  const corrected = changed.find((other) => other.key === key) as GameCard;
+  const mayShoot =
+    after.allowsSkill === true &&
+    before.status !== 'dead' &&
+    after.status === 'dead' &&
+    GUN_ROLES.includes(corrected.roleId) &&
+    (corrected.resources.shot ?? 0) > 0;
+  const pendingShotKeys = [
+    ...game.pendingShotKeys.filter((other) => other !== key),
+    ...(mayShoot ? [key] : []),
+  ];
+  const next: DualGame = {
+    ...game,
+    cards: wakeLowerCards(changed, pendingShotKeys),
+    pendingShotKeys,
+    delayedDeaths: game.delayedDeaths.filter((death) => death.key !== key),
+    log: [
+      ...game.log,
+      {
+        type: 'corrected',
+        round: game.round,
+        key,
+        before,
+        after: { roleId: after.roleId, status: after.status },
+      },
+    ],
+  };
+  if (game.stage !== 'night') {
+    // By day the shot comes first, then the day goes on where it was. At night
+    // it waits for the dawn.
+    return mayShoot
+      ? openWindow({ ...next, resumeDayStep: game.dayStep }, board, 'shots', [])
+      : next;
+  }
+
+  const stepIds = getNightStepIds(game.round, board);
+  const actorsOf = (state: DualGame, stepId: NightStepId) =>
+    getStepActors(state, stepId)
+      .map((actor) => actor.key)
+      .join();
+  const changedIndex = stepIds
+    .slice(0, game.stepIndex)
+    .findIndex(
+      (stepId) =>
+        actorsOf(game, stepId) !== actorsOf(next, stepId) ||
+        (game.actions[stepId] !== undefined &&
+          game.actions[stepId].basis !==
+            JSON.stringify(getStepPanel(next, board, stepId))),
+    );
+  const actions = { ...next.actions };
+  const restartIndex = changedIndex < 0 ? game.stepIndex : changedIndex;
+  stepIds.slice(restartIndex).forEach((stepId) => delete actions[stepId]);
+  return {
+    ...next,
+    actions,
+    wolfProposal: actions['wolf-team'] ? next.wolfProposal : null,
+    stepIndex: restartIndex,
+  };
+}

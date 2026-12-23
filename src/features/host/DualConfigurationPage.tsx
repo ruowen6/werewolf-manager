@@ -110,7 +110,7 @@ export function DualConfigurationPage({
           <span aria-hidden="true">02</span>
           <div>
             <h2 id="dual-rules-heading">本局规则</h2>
-            <p>影响发牌的规则。其他规则会随对应的流程加入。</p>
+            <p>创建房间后不能再改，请先和大家确认。</p>
           </div>
         </div>
         <div className="rule-list">

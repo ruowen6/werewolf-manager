@@ -1,13 +1,14 @@
 import type {
-  Announcement,
   CardSlot,
   CardStatus,
   GameLogEntry,
   NightAction,
+  PublicNews,
   StepPanel,
 } from '../../domain/dual/game';
 import { getNightStep } from '../../domain/dual/night-steps';
 import type { DeathCause, Outcome, Winner } from '../../domain/dual/settlement';
+import type { VoteRecord } from '../../domain/dual/voting';
 import type {
   HostGameCard,
   HostGameStep,
@@ -36,6 +37,9 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
 const CAUSE_LABELS: Record<DeathCause, string> = {
   'wolf-attack': '狼刀',
   poison: '毒药',
+  shot: '枪击',
+  bomb: '炸弹',
+  exile: '放逐',
 };
 
 export function formatSeats(seats: readonly number[]): string {
@@ -52,18 +56,56 @@ export function formatCard(card: HostGameCard): string {
     : `${card.seat} 号${SLOT_LABELS[card.slot]}${card.name}`;
 }
 
-/** What the host reads out. Deaths carry no cause and no order. */
-export function formatAnnouncement(announcement: Announcement): string {
-  const { deadSeats, phase, silencedSeat } = announcement;
-  const deaths =
-    phase === 'night'
-      ? deadSeats.length > 0
-        ? `昨夜死亡的是 ${formatSeats(deadSeats)}玩家。`
-        : '昨夜是平安夜。'
-      : `白天结束时，${formatSeats(deadSeats)}玩家死亡。`;
-  return silencedSeat === null
-    ? deaths
-    : `${deaths}${silencedSeat} 号玩家今天被禁言。`;
+export function formatVote(record: VoteRecord): string {
+  const totals = record.totals.map(({ seat, votes, voterSeats, crowBonus }) => {
+    const details = [
+      voterSeats.length > 0 ? formatSeats(voterSeats) : null,
+      crowBonus > 0 ? `乌鸦加 ${crowBonus} 票` : null,
+    ].filter(Boolean);
+    return `${seat} 号 ${votes} 票（${details.join('，')}）`;
+  });
+  const abstained =
+    record.abstainedSeats.length > 0
+      ? `弃票：${formatSeats(record.abstainedSeats)}。`
+      : '';
+  const result =
+    record.outcome === 'exile'
+      ? `${formatSeats(record.leadingSeats)}票数最多。`
+      : record.outcome === 'no-votes'
+        ? '没有人得票。'
+        : `${formatSeats(record.leadingSeats)}平票${record.stage === 'pk' ? '，没有人被放逐' : ''}。`;
+  return `${totals.length > 0 ? `${totals.join('；')}。` : ''}${abstained}${result}`;
+}
+
+/** For everybody. Deaths carry no card, and at night no cause either. */
+export function formatNews(news: PublicNews): string {
+  switch (news.type) {
+    case 'night':
+      return `${
+        news.deadSeats.length > 0
+          ? `昨夜死亡的是 ${formatSeats(news.deadSeats)}玩家。`
+          : '昨夜是平安夜。'
+      }${news.silencedSeat === null ? '' : `${news.silencedSeat} 号玩家今天被禁言。`}`;
+    case 'shot':
+      return `${news.bySeat} 号开枪，目标是 ${news.targetSeat} 号。`;
+    case 'deaths': {
+      const lead = {
+        shots: '',
+        bomb: '炸弹爆炸，',
+        rogue: '发言结束后，',
+        exile: '投票之后，',
+      }[news.kind];
+      return `${lead}${formatSeats(news.seats)}玩家死亡。`;
+    }
+    case 'vote':
+      return `${news.record.stage === 'pk' ? 'PK 投票' : '放逐投票'}：${formatVote(news.record)}`;
+    case 'prince':
+      return `${news.seat} 号翻牌定序王子，这次投票作废，重新投票。`;
+    case 'idiot':
+      return `${news.seat} 号是翻牌的白痴，免疫这次放逐，并且不能再投票。`;
+    case 'no-exile':
+      return '今天没有人被放逐。';
+  }
 }
 
 export function formatInspection(result: InspectionResult): string {
@@ -207,13 +249,33 @@ export function formatLogEntry(
         : `${cause}命中${targets}`;
     }
     case 'delayed':
-      return `${label(entry.key)}中毒，白天发言结束后死亡`;
+      return `${label(entry.key)}受到致命伤害，要到发言结束后才死亡`;
     case 'candidate':
       return `达成胜负条件：${OUTCOME_LABELS[entry.winner]}`;
-    case 'announced':
-      return entry.deadKeys.length > 0
-        ? `${entry.phase === 'night' ? '天亮' : '白天结束'}，死亡：${labels(entry.deadKeys)}`
-        : '天亮，平安夜';
+    case 'announced': {
+      const lead = {
+        night: '天亮',
+        shots: '开枪结束',
+        bomb: '炸弹爆炸',
+        rogue: '发言结束',
+        exile: '放逐结束',
+      }[entry.kind];
+      return `${lead}，${entry.deadKeys.length > 0 ? `死亡：${labels(entry.deadKeys)}` : '没有牌死亡'}`;
+    }
+    case 'shot':
+      return entry.targetKey
+        ? `${label(entry.key)}开枪，目标是${label(entry.targetKey)}`
+        : `${label(entry.key)}放弃开枪`;
+    case 'bomb-armed':
+      return `${label(entry.key)}被放逐，第二天会炸到${entry.seats.length > 0 ? formatSeats(entry.seats) : '0 人'}`;
+    case 'vote':
+      return `${entry.record.stage === 'pk' ? 'PK 投票' : '放逐投票'}：${formatVote(entry.record)}`;
+    case 'prince':
+      return `${label(entry.key)}${entry.isUsed ? '发动技能，重新投票' : '没有发动技能'}`;
+    case 'idiot':
+      return `${label(entry.key)}${entry.isRevealed ? '翻牌，免疫放逐' : '没有翻牌'}`;
+    case 'no-exile':
+      return '没有人被放逐';
     case 'corrected': {
       const describe = (state: { roleId: string; status: CardStatus }) =>
         `${roleNames.get(state.roleId) ?? state.roleId}（${STATUS_LABELS[state.status]}）`;
