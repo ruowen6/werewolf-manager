@@ -983,6 +983,72 @@ export function describeRoomGatewayContract(
       );
     });
 
+    it('竞选中自爆的人下牌也是普狼：不能再自爆或投票，别人看不出来', async () => {
+      const { host, players } = await electionRoom(
+        (game) => upperSeatOf(game, 'wolf') > 1,
+        3,
+      );
+      const wolf = upperSeatOf(await host.getHostGame(), 'wolf');
+      const blasted = players[wolf - 2] as RoomGateway;
+      const others = players.filter((player) => player !== blasted);
+      const standing = [2, 3, 4].filter((seat) => seat !== wolf).slice(0, 2);
+      for (const seat of standing) {
+        await run(
+          host,
+          toCandidacyCommand(await host.getHostGame(), seat, 'standing'),
+        );
+      }
+      await continueElection(host, 'sign-up');
+      await blasted.runPlayerCommand({
+        type: 'selfDestruct',
+        pointedSeat: null,
+      });
+      await run(host, { type: 'closeSettlement' });
+      await goToEndOfNight(host);
+      await run(host, { type: 'settleNight' });
+
+      const before = await Promise.all(others.map(receivedBy));
+      await run(host, {
+        type: 'correctCard',
+        cardKey: `${wolf}:lower`,
+        roleId: 'wolf',
+        status: 'active',
+        allowsSkill: false,
+      });
+      expect(await Promise.all(others.map(receivedBy))).toEqual(before);
+      expect((await host.getHostGame()).selfDestructs).toEqual([]);
+      expect((await blasted.resumePlayerRoom())?.game).toMatchObject({
+        stage: 'election-speeches',
+        selfDestruct: null,
+      });
+      await expectCode(
+        blasted.runPlayerCommand({ type: 'selfDestruct', pointedSeat: null }),
+        'NOT_YOUR_TURN',
+      );
+
+      await continueElection(host, 'speeches');
+      expect((await blasted.resumePlayerRoom())?.game?.vote?.canVote).toBe(
+        false,
+      );
+      await expectCode(
+        blasted.runPlayerCommand(
+          await toPlayerBallot(blasted, standing[0] as number),
+        ),
+        'NOT_YOUR_TURN',
+      );
+      await expectCode(
+        run(
+          host,
+          toBallotCommand(
+            await host.getHostGame(),
+            wolf,
+            standing[0] as number,
+          ),
+        ),
+        'NOT_YOUR_TURN',
+      );
+    });
+
     it('自爆指刀：只有当夜选刀的狼看得到，别人连有没有指都不知道', async () => {
       const { host, players } = await electionRoom((game) => {
         const wolf = upperSeatOf(game, 'wolf');
