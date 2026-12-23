@@ -167,6 +167,15 @@ async function goToSpeeches() {
 
 async function signUp(seats) {
   await expectLine('先竞选警长，死讯稍后公布');
+  await Promise.all(players.map((player) => player.waitFor('竞选警长 · 已选')));
+  const entries = await Promise.all(
+    [host, ...players].map((device) =>
+      device.evaluate(
+        "document.querySelector('.private-actions') !== null || document.body.textContent.includes('可以自爆的牌')",
+      ),
+    ),
+  );
+  assert(!entries.some(Boolean), 'nobody can blow up during the sign-up');
   await Promise.all(
     players.map((player, index) =>
       player.click(
