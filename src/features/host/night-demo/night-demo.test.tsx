@@ -86,7 +86,8 @@ function reachResolution() {
 describe('上帝夜间演示', () => {
   it('可以从创建后的房间进入夜间演示', async () => {
     renderRoute('/host');
-    await screen.findByRole('heading', { name: '配置双身份' });
+    fireEvent.click(await screen.findByRole('radio', { name: /^单身份/ }));
+    await screen.findByRole('heading', { name: '配置游戏' });
     fireEvent.click(screen.getByRole('button', { name: '确认配置并创建房间' }));
 
     const entry = await screen.findByRole('link', { name: /开始夜间演示/ });

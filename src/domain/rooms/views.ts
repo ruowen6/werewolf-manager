@@ -4,18 +4,47 @@ import {
   getDualCardGroup,
   type DualHandState,
 } from '../dual/hands';
-import type { HostConfigurationSetup, RoleCatalogEntry } from './board';
+import {
+  getActiveCard,
+  getCardGroup,
+  getCurrentStepId,
+  getGoldBabySeats,
+  getSeats,
+  getStepActors,
+  getStepPanel,
+  getVictory,
+  HOST_SEAT,
+  inspect,
+  isSeatOut,
+  type DualGame,
+  type GameCard,
+  type NightAction,
+} from '../dual/game';
+import { EXTRA_DUAL_ROLES, FIRST_DUAL_BOARD } from '../dual/first-board';
+import { getNightStep, getNightStepIds } from '../dual/night-steps';
+import type {
+  DualBoardConfiguration,
+  HostConfigurationSetup,
+  RoleCatalogEntry,
+} from './board';
 import { RoomError } from './errors';
 import type {
   HostCardEntry,
+  HostGameStep,
+  HostGameView,
   HostIdentities,
   HostRoomView,
+  InspectionResult,
+  PlayerGameView,
   PlayerRoomView,
+  PlayerTurn,
   PrivateCard,
   PrivateHand,
   PrivateIdentity,
+  WolfChoice,
 } from './gateway';
 import {
+  getGame,
   getHand,
   getPlayer,
   getPlayerSeats,
@@ -107,13 +136,13 @@ export function toHostRoomView(
 export function toPlayerRoomView(
   room: RoomState,
   playerId: string,
-): PlayerRoomView {
+): Omit<PlayerRoomView, 'revision'> {
   const player = getPlayer(room, playerId);
   const playerSeats = getPlayerSeats(room.board);
   return {
     code: room.code,
     phase: room.phase,
-    version: room.version,
+    game: toPlayerGameView(room, player.seatNumber),
     mode: room.board.mode,
     playerCount: playerSeats.length,
     playerSeats,
@@ -159,9 +188,38 @@ function toPrivateCard(room: RoomState, cardId: string): PrivateCard {
   };
 }
 
-function toPrivateHand(room: RoomState, hand: DualHandState): PrivateHand {
+function toPrivateHand(
+  room: RoomState,
+  hand: DualHandState,
+  seat: number,
+): PrivateHand {
+  // From the first night on the table decides: the host may repair a card.
+  const cards = room.game?.cards.filter((card) => card.seat === seat);
+  const [upper, lower] = cards ?? [];
+  if (upper && lower) {
+    const cardIds = [upper.roleId, lower.roleId] as const;
+    const isGold = isGoldBabyHand(room, { ...hand, cardIds });
+    return {
+      mode: 'dual',
+      cards: [
+        toPrivateCard(room, upper.roleId),
+        toPrivateCard(room, lower.roleId),
+      ],
+      upperIndex: 0,
+      isConfirmed: true,
+      statuses: [upper.status, lower.status],
+      belongsToWerewolves: belongsToWerewolves(cardIds),
+      goldBabyNotice: !isGold
+        ? 'none'
+        : hand.hasAcknowledgedGoldBaby
+          ? 'acknowledged'
+          : 'pending',
+    };
+  }
+
   return {
     mode: 'dual',
+    statuses: null,
     cards: [
       toPrivateCard(room, hand.cardIds[0]),
       toPrivateCard(room, hand.cardIds[1]),
@@ -184,7 +242,11 @@ export function toPrivateIdentity(
   setup: HostConfigurationSetup,
 ): PrivateIdentity | PrivateHand {
   if (room.board.mode === 'dual') {
-    return toPrivateHand(room, getHand(room, playerId));
+    return toPrivateHand(
+      room,
+      getHand(room, playerId),
+      getPlayer(room, playerId).seatNumber,
+    );
   }
 
   const role = getAssignedRole(room, playerId, setup);
@@ -244,5 +306,173 @@ export function toHostIdentities(
         factionLabel: FACTION_LABELS[role.group],
       };
     }),
+  };
+}
+
+/** Never says who can act now, or whether anyone can. */
+function toPlayerGameView(
+  room: RoomState,
+  seat: number,
+): PlayerGameView | null {
+  if (!room.game || room.board.mode !== 'dual') return null;
+  const { game, board } = getGame(room);
+  const stepId = getCurrentStepId(game, board);
+  const stepIds = getNightStepIds(game.round, board);
+
+  return {
+    round: game.round,
+    stage: game.stage,
+    step: stepId
+      ? {
+          number: game.stepIndex + 1,
+          total: stepIds.length,
+          actorName: getNightStep(stepId).actorName,
+        }
+      : null,
+    seats: getSeats(game).map((seatNumber) => ({
+      seatNumber,
+      nickname:
+        seatNumber === HOST_SEAT
+          ? '上帝'
+          : (room.players.find((other) => other.seatNumber === seatNumber)
+              ?.nickname ?? ''),
+      isOut: isSeatOut(game, seatNumber),
+    })),
+    announcement: game.announcement,
+    outcome: game.outcome,
+    turn:
+      !stepId || !getStepActors(game, stepId).some((card) => card.seat === seat)
+        ? 'none'
+        : game.actions[stepId]
+          ? 'done'
+          : 'open',
+  };
+}
+
+function toWolfChoices(game: DualGame): WolfChoice[] {
+  return getStepActors(game, 'wolf-team').map((card) => ({
+    seat: card.seat,
+    hasChosen: card.key in game.wolfChoices,
+    target: game.wolfChoices[card.key] ?? null,
+  }));
+}
+
+function toInspection(
+  game: DualGame,
+  board: DualBoardConfiguration,
+  action: NightAction | null,
+): InspectionResult | null {
+  if (action?.kind !== 'target' || action.seat === null) return null;
+  const result = inspect(game, board, action.seat);
+  if (!result) return null;
+  if (result.kind === 'role') {
+    return {
+      seat: action.seat,
+      kind: 'role',
+      roleName: getDualCard(result.roleId).name,
+    };
+  }
+  return result.kind === 'camp'
+    ? { seat: action.seat, kind: 'camp', camp: result.camp }
+    : { seat: action.seat, kind: 'unknown-role' };
+}
+
+export function toPlayerTurn(
+  room: RoomState,
+  playerId: string,
+): PlayerTurn | null {
+  if (!room.game || room.board.mode !== 'dual') return null;
+  const { game, board } = getGame(room);
+  const seat = getPlayer(room, playerId).seatNumber;
+  const stepId = getCurrentStepId(game, board);
+  const card = getActiveCard(game, seat);
+  if (
+    !stepId ||
+    !card ||
+    !getStepActors(game, stepId).some((actor) => actor.key === card.key)
+  ) {
+    return null;
+  }
+
+  const action = game.actions[stepId]?.action ?? null;
+  const wolves = stepId === 'wolf-team' ? toWolfChoices(game) : [];
+  return {
+    stepId,
+    actorName: getNightStep(stepId).actorName,
+    cardName: getDualCard(card.roleId).name,
+    panel: getStepPanel(game, board, stepId),
+    action,
+    teammates: wolves.filter((wolf) => wolf.seat !== seat),
+    ownChoice: wolves.find((wolf) => wolf.seat === seat) ?? null,
+    inspection: stepId === 'seer' ? toInspection(game, board, action) : null,
+  };
+}
+
+function getAbsence(
+  game: DualGame,
+  roleIds: readonly string[],
+): HostGameStep['absence'] {
+  const cards = game.cards.filter((card) => roleIds.includes(card.roleId));
+  if (cards.some((card) => card.status === 'active')) return null;
+  return cards.some((card) => card.status === 'dormant') ? 'dormant' : 'dead';
+}
+
+export function toHostGameView(room: RoomState): HostGameView {
+  const { game, board } = getGame(room);
+  const toCard = (card: GameCard) => ({
+    key: card.key,
+    seat: card.seat,
+    slot: card.slot,
+    roleId: card.roleId,
+    name: getDualCard(card.roleId).name,
+    group: getCardGroup(card, board),
+    status: card.status,
+    resources: card.resources,
+    learnedRoleName: card.learnedRoleId
+      ? getDualCard(card.learnedRoleId).name
+      : null,
+  });
+
+  return {
+    round: game.round,
+    stage: game.stage,
+    stepIndex: game.stepIndex,
+    steps: getNightStepIds(game.round, board).map((stepId) => {
+      const step = getNightStep(stepId);
+      const recorded = game.actions[stepId];
+      return {
+        id: stepId,
+        actorName: step.actorName,
+        line: step.line,
+        actors: getStepActors(game, stepId).map(({ key, seat }) => ({
+          key,
+          seat,
+        })),
+        absence: getAbsence(game, step.roleIds),
+        panel: getStepPanel(game, board, stepId),
+        action: recorded?.action ?? null,
+        by: recorded?.by ?? null,
+        wolfChoices: stepId === 'wolf-team' ? toWolfChoices(game) : [],
+        inspection:
+          stepId === 'seer'
+            ? toInspection(game, board, recorded?.action ?? null)
+            : null,
+      };
+    }),
+    cards: game.cards.map(toCard),
+    goldBabySeats: getGoldBabySeats(game, board),
+    roleChoices: [...FIRST_DUAL_BOARD.roles, ...EXTRA_DUAL_ROLES].map(
+      ({ id, name }) => ({ id, name }),
+    ),
+    settlement: game.window,
+    announcement: game.announcement,
+    cursedSeat: game.cursedSeat,
+    delayedDeaths: game.delayedDeaths,
+    pendingShotKeys: game.pendingShotKeys,
+    victory: getVictory(game, board),
+    decisiveWinner: game.decisiveWinner,
+    outcome: game.outcome,
+    canUndo: room.gameHistory.length > 0,
+    log: game.log,
   };
 }

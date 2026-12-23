@@ -1,7 +1,24 @@
-import type { DualBoardSetup } from '../rooms/board';
+import type { DualBoardSetup, RoleCatalogEntry } from '../rooms/board';
 
 export const GOLD_BABY_LIMIT_FIELD = 'gold-baby-limit';
 export const IDIOT_GROUP_FIELD = 'idiot-group';
+export const SEER_RESULT_FIELD = 'seer-result';
+export const WITCH_FIRST_NIGHT_SELF_SAVE_FIELD = 'witch-first-night-self-save';
+export const WITCH_LATER_SELF_SAVE_FIELD = 'witch-later-self-save';
+export const WITCH_BOTH_POTIONS_FIELD = 'witch-both-potions';
+
+/** Known to the app but not dealt; the host can turn a card into one. */
+export const EXTRA_DUAL_ROLES: readonly RoleCatalogEntry[] = [
+  {
+    id: 'villager',
+    name: '平民',
+    group: 'villager',
+    symbol: '🧑‍🌾',
+    summary: '没有主动技能的平民牌。',
+    description: '和另一张平民牌一起组成金宝宝。',
+    defaultCount: 0,
+  },
+];
 
 /**
  * The first fixed board: the host plays from seat 1 with a single card and six
@@ -167,6 +184,75 @@ export const FIRST_DUAL_BOARD: DualBoardSetup = {
           description: '可以和另一张平民牌组成金宝宝。',
         },
         { value: 'god', label: '神职', description: '不能组成金宝宝。' },
+      ],
+    },
+    {
+      id: SEER_RESULT_FIELD,
+      label: '预言家查验结果',
+      description:
+        '隐狼始终显示为好人。选择具体角色时，夜里会多一个隐狼学习的环节。',
+      sourceRuleId: '双身份规则 4',
+      relatedRoleId: 'seer',
+      defaultValue: 'camp',
+      options: [
+        { value: 'camp', label: '只看好坏', description: '显示好人或狼人。' },
+        {
+          value: 'role',
+          label: '具体角色',
+          description: '显示目标当前生效的那张牌。',
+        },
+      ],
+    },
+    {
+      id: WITCH_FIRST_NIGHT_SELF_SAVE_FIELD,
+      label: '女巫首夜自救',
+      description: '首夜女巫自己被刀时，能否使用解药。',
+      sourceRuleId: '双身份规则 6.1',
+      relatedRoleId: 'witch',
+      defaultValue: 'allowed',
+      options: [
+        { value: 'allowed', label: '允许', description: '首夜可以救自己。' },
+        {
+          value: 'not-allowed',
+          label: '不允许',
+          description: '首夜不能救自己。',
+        },
+      ],
+    },
+    {
+      id: WITCH_LATER_SELF_SAVE_FIELD,
+      label: '女巫后续夜晚自救',
+      description: '第二夜起女巫自己被刀时，能否使用解药。',
+      sourceRuleId: '双身份规则 6.1',
+      relatedRoleId: 'witch',
+      defaultValue: 'not-allowed',
+      options: [
+        {
+          value: 'allowed',
+          label: '允许',
+          description: '第二夜起也可以救自己。',
+        },
+        {
+          value: 'not-allowed',
+          label: '不允许',
+          description: '第二夜起不能救自己。',
+        },
+      ],
+    },
+    {
+      id: WITCH_BOTH_POTIONS_FIELD,
+      label: '女巫同夜双药',
+      description: '同一夜能否既用解药又用毒药。',
+      sourceRuleId: 'ROLE-WITCH-001',
+      relatedRoleId: 'witch',
+      defaultValue: 'not-allowed',
+      options: [
+        { value: 'allowed', label: '允许', description: '同一夜可以用两瓶。' },
+        {
+          value: 'not-allowed',
+          label: '不允许',
+          description: '同一夜最多用一瓶。',
+        },
       ],
     },
   ],

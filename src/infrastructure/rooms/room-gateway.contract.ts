@@ -475,5 +475,154 @@ export function describeRoomGatewayContract(
         'IDENTITY_NOT_READY',
       );
     });
+
+    async function playingRoom() {
+      const opened = await dealtDualRoom();
+      for (const player of opened.players) {
+        await player.runPlayerCommand({ type: 'confirmHand', upperIndex: 0 });
+      }
+      await run(opened.host, { type: 'startGame' });
+      return opened;
+    }
+
+    /** Brings the game to a step; everybody before it passes. */
+    async function goToStep(host: RoomGateway, stepId: string) {
+      for (;;) {
+        const game = await host.getHostGame();
+        const step = game.steps[game.stepIndex];
+        if (!step) throw new Error(`step ${stepId} not reached`);
+        if (step.id === stepId) return step;
+        await run(host, {
+          type: 'advanceNight',
+          stepId: step.id,
+          passIfMissing: true,
+        });
+      }
+    }
+
+    it('夜间：轮到谁，只有谁的设备能看到并行动', async () => {
+      // Seats differ per deal, so look for one where a player has the elder up.
+      for (let attempt = 0; attempt < 60; attempt += 1) {
+        const { host, players } = await playingRoom();
+        const step = await goToStep(host, 'elder');
+        const seat = step.actors[0]?.seat;
+        if (seat === undefined || seat === 1) continue;
+
+        const actor = players[seat - 2] as RoomGateway;
+        const other = players[seat === 2 ? 1 : 0] as RoomGateway;
+        expect((await actor.resumePlayerRoom())?.game?.turn).toBe('open');
+        expect((await actor.getMyTurn())?.cardName).toBe('禁言长老');
+        expect((await other.resumePlayerRoom())?.game?.turn).toBe('none');
+        expect(await other.getMyTurn()).toBeNull();
+        await expectCode(
+          other.runPlayerCommand({
+            type: 'submitNightAction',
+            stepId: 'elder',
+            action: { kind: 'target', seat: 1 },
+          }),
+          'NOT_YOUR_TURN',
+        );
+
+        // The others must not notice that somebody has just acted.
+        const before = await other.resumePlayerRoom();
+        const acted = await actor.runPlayerCommand({
+          type: 'submitNightAction',
+          stepId: 'elder',
+          action: { kind: 'target', seat: 1 },
+        });
+        expect(acted?.game?.turn).toBe('done');
+        expect(await other.resumePlayerRoom()).toEqual(before);
+
+        const game = await host.getHostGame();
+        expect(game.steps[game.stepIndex]).toMatchObject({
+          action: { kind: 'target', seat: 1 },
+          by: 'player',
+        });
+        return;
+      }
+      throw new Error('the elder never lay on top');
+    });
+
+    it('夜间：角色能不能行动，别人的画面完全一样', async () => {
+      const screens = new Map<string, Set<string>>();
+      const absences = new Set<string>();
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        const { host, players } = await playingRoom();
+        for (const stepId of ['witch', 'hunter-status'] as const) {
+          const step = await goToStep(host, stepId);
+          absences.add(`${stepId}:${step.absence}`);
+          for (const [index, player] of players.entries()) {
+            if (step.actors.some((actor) => actor.seat === index + 2)) continue;
+            const view = await player.resumePlayerRoom();
+            const seen = screens.get(stepId) ?? new Set<string>();
+            seen.add(JSON.stringify(view?.game));
+            screens.set(stepId, seen);
+          }
+        }
+      }
+      expect(absences.size).toBeGreaterThan(2);
+      expect([...screens.values()].map((seen) => seen.size)).toEqual([1, 1]);
+    });
+
+    it('夜间：玩家不能读取上帝的数据', async () => {
+      const { players } = await playingRoom();
+      await expectCode(
+        (players[0] as RoomGateway).getHostGame(),
+        'SESSION_INVALID',
+      );
+    });
+
+    it('夜间：结算结果只有上帝看得到，公布后才同步给玩家', async () => {
+      const { host, players } = await playingRoom();
+      const player = players[0] as RoomGateway;
+      const wolves = await goToStep(host, 'wolf-team');
+      if (wolves.actors.length > 0) {
+        await run(host, {
+          type: 'setNightAction',
+          stepId: 'wolf-team',
+          action: { kind: 'target', seat: 2 },
+        });
+      }
+      for (;;) {
+        const game = await host.getHostGame();
+        const step = game.steps[game.stepIndex];
+        if (!step) break;
+        await run(host, {
+          type: 'advanceNight',
+          stepId: step.id,
+          passIfMissing: true,
+        });
+      }
+      await run(host, { type: 'settleNight' });
+      const expected = wolves.actors.length > 0 ? [2] : [];
+      expect((await host.getHostGame()).settlement?.deaths).toHaveLength(
+        expected.length,
+      );
+      expect(await player.resumePlayerRoom()).toMatchObject({
+        game: { stage: 'settling', announcement: null },
+      });
+      expect((await handOf(player)).statuses).toEqual(['active', 'dormant']);
+
+      await run(host, { type: 'announceSettlement' });
+      expect(await player.resumePlayerRoom()).toMatchObject({
+        game: { stage: 'day', announcement: { deadSeats: expected } },
+      });
+    });
+
+    it('夜间：上帝可以撤销上一步操作', async () => {
+      const { host } = await playingRoom();
+      await expectCode(run(host, { type: 'undoGame' }), 'NOTHING_TO_UNDO');
+      const before = await host.getHostGame();
+      await run(host, {
+        type: 'correctCard',
+        cardKey: '2:upper',
+        roleId:
+          before.cards.find((card) => card.key === '2:upper')?.roleId ?? '',
+        status: 'dead',
+      });
+      expect((await host.getHostGame()).canUndo).toBe(true);
+      await run(host, { type: 'undoGame' });
+      expect(await host.getHostGame()).toEqual(before);
+    });
   });
 }

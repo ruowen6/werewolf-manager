@@ -4,9 +4,11 @@ import {
   type RoomErrorCode,
 } from '../../domain/rooms/errors';
 import type {
+  HostGameView,
   HostIdentities,
   HostRoomView,
   PlayerRoomView,
+  PlayerTurn,
   PrivateHand,
   PrivateIdentity,
   RoomGateway,
@@ -134,13 +136,14 @@ export function createHttpRoomGateway({
     }
   }
 
-  function watch<View extends { version: number }>(
+  function watch<View>(
     role: SessionRole,
+    getRevision: (view: View) => number,
     listener: RoomListener<View>,
   ): () => void {
     let isActive = true;
     let isOffline = false;
-    let lastVersion: number | null = null;
+    let lastRevision: number | null = null;
 
     async function poll() {
       while (isActive) {
@@ -153,8 +156,9 @@ export function createHttpRoomGateway({
             isOffline = false;
             listener({ type: 'connection', status: 'online' });
           }
-          if (room.version !== lastVersion) {
-            lastVersion = room.version;
+          const revision = getRevision(room);
+          if (revision !== lastRevision) {
+            lastRevision = revision;
             listener({ type: 'view', view: room });
           }
         } catch (error) {
@@ -202,7 +206,7 @@ export function createHttpRoomGateway({
     },
 
     watchHostRoom(listener) {
-      return watch<HostRoomView>('host', listener);
+      return watch<HostRoomView>('host', (room) => room.version, listener);
     },
 
     async runHostCommand(command, options) {
@@ -231,6 +235,13 @@ export function createHttpRoomGateway({
       return identities;
     },
 
+    async getHostGame() {
+      const { game } = await call<{ game: HostGameView }>('GET', 'host/game', {
+        role: 'host',
+      });
+      return game;
+    },
+
     async joinRoom(input, options = {}) {
       const { credential, room } = await call<{
         credential: string;
@@ -251,7 +262,7 @@ export function createHttpRoomGateway({
     },
 
     watchPlayerRoom(listener) {
-      return watch<PlayerRoomView>('player', listener);
+      return watch<PlayerRoomView>('player', (room) => room.revision, listener);
     },
 
     async runPlayerCommand(command, options = {}) {
@@ -268,6 +279,15 @@ export function createHttpRoomGateway({
       );
       if (room === null) sessions.clear('player');
       return room;
+    },
+
+    async getMyTurn() {
+      const { turn } = await call<{ turn: PlayerTurn | null }>(
+        'GET',
+        'player/turn',
+        { role: 'player' },
+      );
+      return turn;
     },
 
     async getMyIdentity() {

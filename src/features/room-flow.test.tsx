@@ -180,8 +180,14 @@ describe('上帝流程', () => {
 
   it('按角色聚类规则，并只显示当前所选角色的草稿规则', async () => {
     await openHostConfiguration();
+    // The dual identity page stays mounted, with rules of the same name.
+    const page = within(
+      document.querySelector(
+        '.configuration-mount > div:not([hidden])',
+      ) as HTMLElement,
+    );
 
-    expect(screen.getByText('狼人胜利方式')).toBeVisible();
+    expect(page.getByText('狼人胜利方式')).toBeVisible();
     const seerRules = screen.getByRole('button', { name: /预言家相关规则/ });
     const witchRules = screen.getByRole('button', { name: /女巫相关规则/ });
     expect(seerRules).toHaveAttribute('aria-expanded', 'false');
@@ -189,12 +195,12 @@ describe('上帝流程', () => {
 
     fireEvent.click(seerRules);
     fireEvent.click(witchRules);
-    expect(screen.getByText('预言家查验结果')).toBeVisible();
-    expect(screen.getByText('女巫同夜用药')).toBeVisible();
+    expect(page.getByText('预言家查验结果')).toBeVisible();
+    expect(page.getByText('女巫同夜用药')).toBeVisible();
 
     fireEvent.click(screen.getByRole('button', { name: '移除全部女巫' }));
-    expect(screen.queryByText('女巫同夜用药')).not.toBeInTheDocument();
-    expect(screen.getByText('预言家查验结果')).toBeInTheDocument();
+    expect(page.queryByText('女巫同夜用药')).not.toBeInTheDocument();
+    expect(page.getByText('预言家查验结果')).toBeInTheDocument();
   });
 
   it('没有狼人时不能创建房间', async () => {

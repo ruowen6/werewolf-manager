@@ -6,6 +6,7 @@ import type {
 import { buildDeck, shuffle, type RandomSource } from '../rooms/dealing';
 import { RoomError } from '../rooms/errors';
 import {
+  EXTRA_DUAL_ROLES,
   FIRST_DUAL_BOARD,
   GOLD_BABY_LIMIT_FIELD,
   IDIOT_GROUP_FIELD,
@@ -30,7 +31,9 @@ export interface DualDeal {
 const MAX_DEAL_ATTEMPTS = 10_000;
 
 export function getDualCard(cardId: string): RoleCatalogEntry {
-  const card = FIRST_DUAL_BOARD.roles.find((role) => role.id === cardId);
+  const card = [...FIRST_DUAL_BOARD.roles, ...EXTRA_DUAL_ROLES].find(
+    (role) => role.id === cardId,
+  );
   if (!card) throw new RoomError('INVALID_BOARD');
   return card;
 }

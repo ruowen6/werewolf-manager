@@ -1,4 +1,16 @@
+import type {
+  Announcement,
+  CardSlot,
+  CardStatus,
+  DelayedDeath,
+  GameLogEntry,
+  NightAction,
+  ResourceId,
+  StepPanel,
+} from '../dual/game';
 import type { HandIndex } from '../dual/hands';
+import type { NightStepId } from '../dual/night-steps';
+import type { Outcome, SettlementWindow, Winner } from '../dual/settlement';
 import type {
   BoardConfiguration,
   GameMode,
@@ -46,10 +58,32 @@ export interface HostRoomView {
   players: readonly HostRoomPlayer[];
 }
 
+export interface PlayerSeat {
+  seatNumber: number;
+  nickname: string;
+  isOut: boolean;
+}
+
+/** The same for every player, except for their own `turn`. */
+export interface PlayerGameView {
+  round: number;
+  stage: 'night' | 'settling' | 'day' | 'over';
+  step: { number: number; total: number; actorName: string } | null;
+  seats: readonly PlayerSeat[];
+  announcement: Announcement | null;
+  outcome: Outcome | null;
+  turn: 'none' | 'open' | 'done';
+}
+
 export interface PlayerRoomView {
   code: string;
   phase: RoomPhase;
-  version: number;
+  /**
+   * Counts only changes this player can see. A number shared by the room would
+   * tell everyone whenever somebody else has just acted.
+   */
+  revision: number;
+  game: PlayerGameView | null;
   mode: GameMode;
   playerCount: number;
   playerSeats: readonly number[];
@@ -80,6 +114,8 @@ export interface PrivateHand {
   cards: readonly [PrivateCard, PrivateCard];
   upperIndex: HandIndex;
   isConfirmed: boolean;
+  /** In the order of `cards`. Null until the first night. */
+  statuses: readonly [CardStatus, CardStatus] | null;
   belongsToWerewolves: boolean;
   /** Stays `none` until the order is confirmed. */
   goldBabyNotice: 'none' | 'pending' | 'acknowledged';
@@ -118,6 +154,79 @@ export type HostIdentities =
       entries: readonly HostHandEntry[];
     };
 
+export type InspectionResult = { seat: number } & (
+  | { kind: 'camp'; camp: Winner }
+  | { kind: 'role'; roleName: string }
+  | { kind: 'unknown-role' }
+);
+
+/** What one player may know and choose while their card is called. */
+export interface PlayerTurn {
+  stepId: NightStepId;
+  actorName: string;
+  cardName: string;
+  panel: StepPanel;
+  action: NightAction | null;
+  /** The other wolves that are awake, with their current choice. */
+  teammates: readonly WolfChoice[];
+  ownChoice: WolfChoice | null;
+  inspection: InspectionResult | null;
+}
+
+export interface WolfChoice {
+  seat: number;
+  hasChosen: boolean;
+  target: number | null;
+}
+
+export interface HostGameCard {
+  key: string;
+  seat: number;
+  slot: CardSlot;
+  roleId: string;
+  name: string;
+  group: RoleLibraryGroup;
+  status: CardStatus;
+  resources: Readonly<Partial<Record<ResourceId, number>>>;
+  learnedRoleName: string | null;
+}
+
+export interface HostGameStep {
+  id: NightStepId;
+  actorName: string;
+  line: string;
+  actors: readonly { key: string; seat: number }[];
+  /** Why nobody can act: the host still reads the step in full. */
+  absence: 'dormant' | 'dead' | null;
+  panel: StepPanel;
+  action: NightAction | null;
+  by: 'player' | 'host' | null;
+  wolfChoices: readonly WolfChoice[];
+  inspection: InspectionResult | null;
+}
+
+/** Everything about the running game. For the host only. */
+export interface HostGameView {
+  round: number;
+  stage: 'night' | 'settling' | 'day' | 'over';
+  steps: readonly HostGameStep[];
+  stepIndex: number;
+  cards: readonly HostGameCard[];
+  goldBabySeats: readonly number[];
+  roleChoices: readonly { id: string; name: string }[];
+  settlement: SettlementWindow | null;
+  announcement: Announcement | null;
+  cursedSeat: number | null;
+  delayedDeaths: readonly DelayedDeath[];
+  pendingShotKeys: readonly string[];
+  /** Whether each side's condition holds on the table right now. */
+  victory: { good: boolean; wolf: boolean };
+  decisiveWinner: Winner | 'draw' | null;
+  outcome: Outcome | null;
+  canUndo: boolean;
+  log: readonly GameLogEntry[];
+}
+
 export interface JoinRoomInput {
   roomCode: string;
   nickname: string;
@@ -130,14 +239,34 @@ export type HostCommand =
   | { type: 'lockRoster' }
   | { type: 'unlockRoster' }
   | { type: 'dealRoles' }
-  | { type: 'closeRoom' };
+  | { type: 'closeRoom' }
+  | { type: 'startGame' }
+  /** Decides or corrects a whole step as the administrator. */
+  | { type: 'setNightAction'; stepId: NightStepId; action: NightAction }
+  /** Acts with the host's own card, like any other player. */
+  | { type: 'submitOwnAction'; stepId: NightStepId; action: NightAction }
+  | { type: 'advanceNight'; stepId: NightStepId; passIfMissing: boolean }
+  | { type: 'previousNightStep' }
+  | { type: 'settleNight' }
+  | { type: 'continueAfterCandidate' }
+  | { type: 'announceSettlement' }
+  | { type: 'endDay' }
+  | {
+      type: 'correctCard';
+      cardKey: string;
+      roleId: string;
+      status: CardStatus;
+    }
+  | { type: 'undoGame' }
+  | { type: 'endGame'; outcome: Outcome };
 
 export type PlayerCommand =
   | { type: 'takeSeat'; seatNumber: number }
   | { type: 'leaveRoom' }
   | { type: 'confirmHand'; upperIndex: HandIndex }
   | { type: 'reopenHand' }
-  | { type: 'acknowledgeGoldBaby' };
+  | { type: 'acknowledgeGoldBaby' }
+  | { type: 'submitNightAction'; stepId: NightStepId; action: NightAction };
 
 export interface IdempotentOptions {
   /** Defaults to a fresh key per call; retries of one call reuse its key. */
@@ -176,6 +305,7 @@ export interface RoomGateway {
     options: HostCommandOptions,
   ): Promise<HostRoomView>;
   getAllIdentities(): Promise<HostIdentities>;
+  getHostGame(): Promise<HostGameView>;
 
   joinRoom(
     input: JoinRoomInput,
@@ -189,4 +319,6 @@ export interface RoomGateway {
     options?: IdempotentOptions,
   ): Promise<PlayerRoomView | null>;
   getMyIdentity(): Promise<PrivateIdentity | PrivateHand>;
+  /** Resolves to null when it is not this player's turn. */
+  getMyTurn(): Promise<PlayerTurn | null>;
 }

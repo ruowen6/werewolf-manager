@@ -3,24 +3,42 @@ import {
   type BoardConfiguration,
   type HostConfigurationSetup,
 } from '../domain/rooms/board';
+import {
+  advanceNight,
+  announceSettlement,
+  continueAfterCandidate,
+  correctCard,
+  endDay,
+  endGame,
+  HOST_SEAT,
+  returnToPreviousStep,
+  setHostAction,
+  settleNight,
+  submitPlayerAction,
+} from '../domain/dual/game';
 import type { RandomSource } from '../domain/rooms/dealing';
 import { RoomError, type RoomErrorCode } from '../domain/rooms/errors';
 import type {
   HostCommand,
+  HostGameView,
   HostIdentities,
   HostRoomView,
   JoinRoomInput,
   PlayerCommand,
   PlayerRoomView,
+  PlayerTurn,
   PrivateHand,
   PrivateIdentity,
 } from '../domain/rooms/gateway';
 import {
   acknowledgeGoldBaby,
   addPlayer,
+  changeGameAsHost,
+  changeGameAsPlayer,
   closeRoom,
   confirmHand,
   dealRoles,
+  getPlayer,
   getPlayerSeats,
   lockRoster,
   markIdentityViewed,
@@ -28,14 +46,18 @@ import {
   relocatePlayer,
   removePlayer,
   reopenHand,
+  startGame,
   takeSeat,
+  undoGame,
   unlockRoster,
   type RoomState,
 } from '../domain/rooms/room';
 import {
+  toHostGameView,
   toHostIdentities,
   toHostRoomView,
   toPlayerRoomView,
+  toPlayerTurn,
   toPrivateIdentity,
 } from '../domain/rooms/views';
 
@@ -70,9 +92,16 @@ interface CommandRecord {
   credential?: string;
 }
 
+interface SeenByPlayer {
+  content: string;
+  revision: number;
+}
+
 interface RoomRecord {
   state: RoomState;
   commands: Map<string, CommandRecord>;
+  /** What each player was last shown, to number their own changes only. */
+  seen: Map<string, SeenByPlayer>;
 }
 
 export interface IssuedSession<View> {
@@ -135,7 +164,11 @@ export class RoomService {
       expiresAt: this.#clock() + ROOM_LIFETIME_MS,
     });
     const credential = this.#random.token();
-    this.#rooms.set(state.id, { state, commands: new Map() });
+    this.#rooms.set(state.id, {
+      state,
+      commands: new Map(),
+      seen: new Map(),
+    });
     this.#sessions.set(credential, { roomId: state.id, playerId: null });
     this.#createdRooms.set(idempotencyKey, { fingerprint, credential });
     return { credential, room: this.#hostView(state) };
@@ -174,6 +207,10 @@ export class RoomService {
     return toHostIdentities(this.#requireHost(credential).state, this.#setup);
   }
 
+  getHostGame(credential: string): HostGameView {
+    return toHostGameView(this.#requireHost(credential).state);
+  }
+
   joinRoom(
     input: JoinRoomInput,
     options: { idempotencyKey: string; clientId: string },
@@ -196,12 +233,17 @@ export class RoomService {
     const credential = this.#random.token();
     this.#sessions.set(credential, { roomId: record.state.id, playerId });
     record.commands.set(key, { fingerprint, credential });
-    return { credential, room: toPlayerRoomView(record.state, playerId) };
+    return { credential, room: this.#playerView(record, playerId) };
   }
 
   getPlayerRoom(credential: string): PlayerRoomView {
     const { record, playerId } = this.#requirePlayer(credential);
-    return toPlayerRoomView(record.state, playerId);
+    return this.#playerView(record, playerId);
+  }
+
+  getMyTurn(credential: string): PlayerTurn | null {
+    const { record, playerId } = this.#requirePlayer(credential);
+    return toPlayerTurn(record.state, playerId);
   }
 
   /** Resolves to null once the player has left. */
@@ -227,7 +269,7 @@ export class RoomService {
       record.state = this.#applyPlayerCommand(record.state, playerId, command);
       record.commands.set(key, { fingerprint });
     }
-    return toPlayerRoomView(record.state, playerId);
+    return this.#playerView(record, playerId);
   }
 
   revealMyIdentity(credential: string): PrivateIdentity | PrivateHand {
@@ -251,6 +293,14 @@ export class RoomService {
         return reopenHand(state, playerId);
       case 'acknowledgeGoldBaby':
         return acknowledgeGoldBaby(state, playerId);
+      case 'submitNightAction':
+        return changeGameAsPlayer(state, (game, board) =>
+          submitPlayerAction(game, board, {
+            seat: getPlayer(state, playerId).seatNumber,
+            stepId: command.stepId,
+            action: command.action,
+          }),
+        );
     }
   }
 
@@ -270,6 +320,47 @@ export class RoomService {
         return dealRoles(state, this.#random);
       case 'closeRoom':
         return closeRoom(state);
+      case 'startGame':
+        return startGame(state);
+      case 'setNightAction':
+        return changeGameAsHost(state, (game, board) =>
+          setHostAction(game, board, command.stepId, command.action),
+        );
+      case 'submitOwnAction':
+        return changeGameAsHost(state, (game, board) =>
+          submitPlayerAction(game, board, {
+            seat: HOST_SEAT,
+            stepId: command.stepId,
+            action: command.action,
+          }),
+        );
+      case 'advanceNight':
+        return changeGameAsHost(state, (game, board) =>
+          advanceNight(game, board, command.stepId, command.passIfMissing),
+        );
+      case 'previousNightStep':
+        return changeGameAsHost(state, returnToPreviousStep);
+      case 'settleNight':
+        return changeGameAsHost(state, settleNight);
+      case 'continueAfterCandidate':
+        return changeGameAsHost(state, continueAfterCandidate);
+      case 'announceSettlement':
+        return changeGameAsHost(state, announceSettlement);
+      case 'endDay':
+        return changeGameAsHost(state, endDay);
+      case 'correctCard':
+        return changeGameAsHost(state, (game, board) =>
+          correctCard(game, board, command.cardKey, {
+            roleId: command.roleId,
+            status: command.status,
+          }),
+        );
+      case 'undoGame':
+        return undoGame(state);
+      case 'endGame':
+        return changeGameAsHost(state, (game) =>
+          endGame(game, command.outcome),
+        );
     }
   }
 
@@ -290,6 +381,25 @@ export class RoomService {
       });
     } while (filled.players.length < capacity);
     return filled;
+  }
+
+  /**
+   * Includes the private turn in the comparison, so that a wolf hears about a
+   * teammate's choice, but the number itself says nothing about anyone else.
+   */
+  #playerView(record: RoomRecord, playerId: string): PlayerRoomView {
+    const view = toPlayerRoomView(record.state, playerId);
+    const content = JSON.stringify([
+      view,
+      toPlayerTurn(record.state, playerId),
+    ]);
+    const previous = record.seen.get(playerId);
+    const revision =
+      previous === undefined
+        ? 1
+        : previous.revision + (previous.content === content ? 0 : 1);
+    record.seen.set(playerId, { content, revision });
+    return { ...view, revision };
   }
 
   #hostView(state: RoomState): HostRoomView {

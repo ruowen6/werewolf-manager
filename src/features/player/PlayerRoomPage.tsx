@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { PageCard } from '../../components/PageCard';
 import { ZoneNavigation } from '../../components/ZoneNavigation';
 import type { PlayerCommand, PlayerRoomView } from '../../domain/rooms/gateway';
+import { PlayerGamePanel } from '../game/PlayerGamePanel';
 import { ConfirmDialog } from '../rooms/ConfirmDialog';
 import { getErrorMessage } from '../rooms/room-error-messages';
 import { DualHandCard } from './DualHandCard';
@@ -31,10 +32,17 @@ interface PlayerRoomPageProps {
 
 function getPhaseCopy(room: PlayerRoomView) {
   const seat = room.player.seatNumber;
+  if (room.phase === 'playing') {
+    return {
+      title: `${seat} 号 · 游戏进行中`,
+      description: '听上帝念词，轮到你时在这里行动。',
+      status: '游戏进行中',
+    };
+  }
   if (room.phase === 'arranged') {
     return {
       title: `${seat} 号，准备好了`,
-      description: '所有玩家都已确认上下牌，现在不能再调整。',
+      description: '所有玩家都已确认上下牌，等待上帝开始第一夜。',
       status: '上下牌已确认',
     };
   }
@@ -185,7 +193,10 @@ export function PlayerRoomPage({
   const [isLeaving, setIsLeaving] = useState(false);
   const [leaveError, setLeaveError] = useState('');
   const copy = getPhaseCopy(room);
-  const isDealt = room.phase === 'dealt' || room.phase === 'arranged';
+  const isDealt =
+    room.phase === 'dealt' ||
+    room.phase === 'arranged' ||
+    room.phase === 'playing';
   const zones = isDealt
     ? DEALT_ZONES
     : room.phase === 'locked'
@@ -216,6 +227,14 @@ export function PlayerRoomPage({
             连接中断，正在重试。
           </p>
         )}
+        {room.game ? (
+          <PlayerGamePanel
+            game={room.game}
+            revision={room.revision}
+            onCommand={onCommand}
+          />
+        ) : null}
+
         <dl id="zone-player-overview" className="player-room-facts">
           <div>
             <dt>玩家</dt>
@@ -244,6 +263,7 @@ export function PlayerRoomPage({
             {room.mode === 'dual' ? (
               <DualHandCard
                 canChange={room.phase === 'dealt'}
+                revision={room.revision}
                 onCommand={onCommand}
               />
             ) : (

@@ -1,13 +1,15 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { useRoomGateway } from '../../app/RoomGatewayProvider';
 import { ProductGlyph, RoleGlyph } from '../../components/ProductGlyph';
+import type { CardStatus } from '../../domain/dual/game';
 import type { HandIndex } from '../../domain/dual/hands';
 import type {
   PlayerCommand,
   PrivateCard,
   PrivateHand,
 } from '../../domain/rooms/gateway';
+import { STATUS_LABELS } from '../game/game-text';
 import { getErrorMessage } from '../rooms/room-error-messages';
 import { usePrivateReveal } from '../rooms/usePrivateReveal';
 
@@ -17,6 +19,8 @@ export const DUAL_HAND_TIMEOUT_MS = 60_000;
 interface DualHandCardProps {
   /** False once every player has confirmed. */
   canChange: boolean;
+  /** Changes when the cards may have, for example when one dies. */
+  revision: number;
   onCommand: (command: PlayerCommand) => Promise<void>;
 }
 
@@ -24,16 +28,18 @@ function HandCard({
   position,
   hint,
   card,
+  status,
 }: {
   position: string;
   hint: string;
   card: PrivateCard;
+  status: CardStatus | null;
 }) {
   return (
-    <li className="dual-hand-card">
+    <li className="dual-hand-card" data-status={status ?? undefined}>
       <p className="dual-hand-card__position">
         <strong>{position}</strong>
-        <small>{hint}</small>
+        <small>{status ? STATUS_LABELS[status] : hint}</small>
       </p>
       <div className="dual-hand-card__role">
         <span className="identity-role-glyph" aria-hidden="true">
@@ -50,7 +56,11 @@ function HandCard({
   );
 }
 
-export function DualHandCard({ canChange, onCommand }: DualHandCardProps) {
+export function DualHandCard({
+  canChange,
+  revision,
+  onCommand,
+}: DualHandCardProps) {
   const gateway = useRoomGateway();
   const [draftUpper, setDraftUpper] = useState<HandIndex | null>(null);
   const [error, setError] = useState('');
@@ -74,6 +84,10 @@ export function DualHandCard({ canChange, onCommand }: DualHandCardProps) {
     revealedMessage: '你的牌正在显示，1 分钟后会自动隐藏。',
     timeoutMessage: '展示已超时，你的牌已自动隐藏。',
   });
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh, revision]);
 
   async function run(command: PlayerCommand) {
     setError('');
@@ -163,11 +177,17 @@ export function DualHandCard({ canChange, onCommand }: DualHandCardProps) {
       </p>
 
       <ol className="dual-hand">
-        <HandCard position="上牌" hint="先生效" card={hand.cards[upperIndex]} />
+        <HandCard
+          position="上牌"
+          hint="先生效"
+          card={hand.cards[upperIndex]}
+          status={hand.statuses?.[upperIndex] ?? null}
+        />
         <HandCard
           position="下牌"
           hint="上牌死亡后才生效"
           card={hand.cards[lowerIndex]}
+          status={hand.statuses?.[lowerIndex] ?? null}
         />
       </ol>
 

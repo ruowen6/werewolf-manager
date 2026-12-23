@@ -38,7 +38,7 @@ function keepNewest(
   next: PlayerRoomView,
 ): PlayerRoomView {
   const isStale =
-    current?.player.id === next.player.id && next.version < current.version;
+    current?.player.id === next.player.id && next.revision < current.revision;
   return isStale ? current : next;
 }
 

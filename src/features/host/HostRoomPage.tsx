@@ -44,7 +44,7 @@ function getHeading(room: HostRoomView) {
     return {
       status: '上下牌已确认',
       title: '全员准备好了',
-      description: '每位玩家都已经确认上下牌，现在不能再调整。',
+      description: '每位玩家都已经确认上下牌。准备好后开始第一夜。',
     };
   }
   if (room.phase === 'dealt' && room.configuration.mode === 'dual') {
@@ -374,31 +374,50 @@ export function HostRoomPage({
                   ? `已看牌 ${viewedCount} / ${realPlayers.length} 人`
                   : '身份已经发放'}
             </strong>
-            <span>正式的夜间流程还在开发，本版本到发牌为止。</span>
+            <span>
+              {!isDual
+                ? '单身份的正式夜间流程还没有开发，目前到发牌为止。'
+                : room.phase === 'arranged'
+                  ? '开始后，你念词并推进环节，玩家在自己的手机上行动。'
+                  : '所有人确认后就可以开始第一夜。'}
+            </span>
           </div>
+        ) : null}
+        {room.phase === 'arranged' ? (
+          <button
+            className="primary-button"
+            type="button"
+            disabled={isBusy}
+            aria-busy={isBusy}
+            onClick={() => void onCommand({ type: 'startGame' })}
+          >
+            开始第一夜
+          </button>
         ) : null}
       </div>
 
       <div className="footer-actions">
-        <Link className="night-demo-entry" to="/host/night-demo">
-          <span className="night-demo-entry__icon" aria-hidden="true">
-            <svg viewBox="0 0 48 48">
-              <path d="M31 9a17 17 0 1 0 8 30A19 19 0 0 1 31 9Z" />
-              <path d="m14 10 1.5 3.5L19 15l-3.5 1.5L14 20l-1.5-3.5L9 15l3.5-1.5L14 10Z" />
+        {isDual ? null : (
+          <Link className="night-demo-entry" to="/host/night-demo">
+            <span className="night-demo-entry__icon" aria-hidden="true">
+              <svg viewBox="0 0 48 48">
+                <path d="M31 9a17 17 0 1 0 8 30A19 19 0 0 1 31 9Z" />
+                <path d="m14 10 1.5 3.5L19 15l-3.5 1.5L14 20l-1.5-3.5L9 15l3.5-1.5L14 10Z" />
+              </svg>
+            </span>
+            <span>
+              <strong>开始夜间演示</strong>
+              <small>固定 12 人的界面演示，与本局身份无关</small>
+            </span>
+            <svg
+              className="night-demo-entry__arrow"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path d="m9 6 6 6-6 6" />
             </svg>
-          </span>
-          <span>
-            <strong>开始夜间演示</strong>
-            <small>固定 12 人的界面演示，与本局身份无关</small>
-          </span>
-          <svg
-            className="night-demo-entry__arrow"
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-          >
-            <path d="m9 6 6 6-6 6" />
-          </svg>
-        </Link>
+          </Link>
+        )}
         <button
           className="secondary-button full-width"
           type="button"

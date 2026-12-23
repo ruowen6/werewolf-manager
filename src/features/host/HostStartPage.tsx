@@ -15,6 +15,7 @@ import {
   getErrorMessage,
   getMessageForCode,
 } from '../rooms/room-error-messages';
+import { HostGamePage } from '../game/HostGamePage';
 import { DualConfigurationPage } from './DualConfigurationPage';
 import { GameModeSelector } from './GameModeSelector';
 import { HostConfigurationPage } from './HostConfigurationPage';
@@ -177,18 +178,20 @@ export function HostStartPage() {
 
   return (
     <div className={`host-flow${room ? ' host-flow--room' : ''}`}>
-      <ZoneNavigation
-        roomCode={room?.code}
-        zones={
-          !room
-            ? mode === 'dual'
-              ? DUAL_CONFIGURATION_ZONES
-              : HOST_CONFIGURATION_ZONES
-            : room.phase === 'dealt' || room.phase === 'arranged'
-              ? DEALT_ROOM_ZONES
-              : HOST_ROOM_ZONES
-        }
-      />
+      {room?.phase === 'playing' ? null : (
+        <ZoneNavigation
+          roomCode={room?.code}
+          zones={
+            !room
+              ? mode === 'dual'
+                ? DUAL_CONFIGURATION_ZONES
+                : HOST_CONFIGURATION_ZONES
+              : room.phase === 'dealt' || room.phase === 'arranged'
+                ? DEALT_ROOM_ZONES
+                : HOST_ROOM_ZONES
+          }
+        />
+      )}
       <div className="configuration-mount" hidden={Boolean(room)}>
         {/* Both stay mounted so that switching keeps the choices. */}
         <div hidden={mode !== 'dual'}>
@@ -208,7 +211,16 @@ export function HostStartPage() {
           />
         </div>
       </div>
-      {room ? (
+      {room?.phase === 'playing' ? (
+        <HostGamePage
+          key={`${room.code}-game`}
+          room={room}
+          isBusy={isBusy}
+          isOnline={isOnline}
+          onCommand={runCommand}
+        />
+      ) : null}
+      {room && room.phase !== 'playing' ? (
         <HostRoomPage
           key={room.code}
           room={room}

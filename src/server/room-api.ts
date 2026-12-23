@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { RoomService } from '../application/room-service';
 import { RoomError, type RoomErrorCode } from '../domain/rooms/errors';
+import { NIGHT_STEP_IDS } from '../domain/dual/night-steps';
 import { DRAFT_BOARD_SETUP } from '../domain/rules/draft-board-setup';
 import { secureRandom } from '../infrastructure/random/secure-random';
 import { DEMO_NICKNAMES } from './demo-nicknames';
@@ -11,6 +12,18 @@ const seatNumber = z.number().int();
 const playerId = z.string().min(1).max(128);
 
 const ruleSelections = z.record(z.string().max(64), z.string().max(64));
+
+const stepId = z.enum(NIGHT_STEP_IDS);
+const targetSeat = z.number().int().nullable();
+const nightAction = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('target'), seat: targetSeat }),
+  z.strictObject({
+    kind: z.literal('witch'),
+    save: z.boolean(),
+    poisonSeat: targetSeat,
+  }),
+  z.strictObject({ kind: z.literal('seen') }),
+]);
 
 const createRoomBody = z.strictObject({
   board: z.discriminatedUnion('mode', [
@@ -44,6 +57,38 @@ const hostCommandBody = z.strictObject({
     z.strictObject({ type: z.literal('unlockRoster') }),
     z.strictObject({ type: z.literal('dealRoles') }),
     z.strictObject({ type: z.literal('closeRoom') }),
+    z.strictObject({ type: z.literal('startGame') }),
+    z.strictObject({
+      type: z.literal('setNightAction'),
+      stepId,
+      action: nightAction,
+    }),
+    z.strictObject({
+      type: z.literal('submitOwnAction'),
+      stepId,
+      action: nightAction,
+    }),
+    z.strictObject({
+      type: z.literal('advanceNight'),
+      stepId,
+      passIfMissing: z.boolean(),
+    }),
+    z.strictObject({ type: z.literal('previousNightStep') }),
+    z.strictObject({ type: z.literal('settleNight') }),
+    z.strictObject({ type: z.literal('continueAfterCandidate') }),
+    z.strictObject({ type: z.literal('announceSettlement') }),
+    z.strictObject({ type: z.literal('endDay') }),
+    z.strictObject({
+      type: z.literal('correctCard'),
+      cardKey: z.string().max(16),
+      roleId: z.string().max(64),
+      status: z.enum(['dormant', 'active', 'dead']),
+    }),
+    z.strictObject({ type: z.literal('undoGame') }),
+    z.strictObject({
+      type: z.literal('endGame'),
+      outcome: z.enum(['good', 'wolf', 'draw', 'third-party']),
+    }),
   ]),
   expectedVersion: z.number().int(),
   idempotencyKey,
@@ -59,6 +104,11 @@ const playerCommandBody = z.strictObject({
     }),
     z.strictObject({ type: z.literal('reopenHand') }),
     z.strictObject({ type: z.literal('acknowledgeGoldBaby') }),
+    z.strictObject({
+      type: z.literal('submitNightAction'),
+      stepId,
+      action: nightAction,
+    }),
   ]),
   idempotencyKey,
 });
@@ -162,6 +212,10 @@ export function createRoomApi(options: RoomApiOptions = {}): RoomApi {
         return respond(200, {
           identities: service.getAllIdentities(readCredential(request)),
         });
+      case 'GET /host/game':
+        return respond(200, {
+          game: service.getHostGame(readCredential(request)),
+        });
       case 'POST /players': {
         const { idempotencyKey: key, ...input } = await readBody(
           request,
@@ -178,6 +232,10 @@ export function createRoomApi(options: RoomApiOptions = {}): RoomApi {
       case 'GET /player/room':
         return respond(200, {
           room: service.getPlayerRoom(readCredential(request)),
+        });
+      case 'GET /player/turn':
+        return respond(200, {
+          turn: service.getMyTurn(readCredential(request)),
         });
       case 'POST /player/commands': {
         const credential = readCredential(request);

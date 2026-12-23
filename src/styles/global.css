@@ -5059,3 +5059,460 @@ button[aria-expanded='true'] > .collapsible-chevron {
   gap: 0.65rem;
   margin-top: 1.1rem;
 }
+
+/* Running game: the host's console and the player's turn */
+.game-tone {
+  --night-accent: #aaa6ff;
+  --night-accent-bright: #d2d0ff;
+  --night-accent-dark: #6662c7;
+  --night-surface: #202249;
+  --night-surface-raised: #292c59;
+  --night-border: #414678;
+}
+
+.game-console {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 1rem;
+}
+
+.game-console__header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+}
+
+.game-console__header .secondary-button {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.85rem;
+  font-size: 0.82rem;
+}
+
+.game-console .host-prompt {
+  width: 100%;
+}
+
+/* Whole lines are read here, not the short calls of the demo. */
+.game-console .host-prompt__text {
+  font-size: clamp(1.3rem, 5.4vw, 1.75rem);
+  letter-spacing: 0;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.game-panel,
+.absence-note,
+.game-stage {
+  padding: 1.1rem;
+  border: 1px solid #424774;
+  border-radius: 1.15rem;
+  background: #1b1f42;
+}
+
+.game-panel > h2,
+.game-panel > h3,
+.night-record__editor > h3,
+.game-stage h2 {
+  margin: 0 0 0.6rem;
+  font-size: 1.1rem;
+}
+
+.game-panel > p {
+  margin: 0 0 0.85rem;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
+.absence-note {
+  border-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 10%, #1b1f42);
+}
+
+.absence-note strong {
+  color: var(--warning);
+}
+
+.absence-note p {
+  margin: 0.45rem 0 0.6rem;
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+.step-timer {
+  font-variant-numeric: tabular-nums;
+  font-weight: 850;
+}
+
+.step-data {
+  display: grid;
+  margin: 0;
+  border: 1px solid #424774;
+  border-radius: 1.15rem;
+  background: #1b1f42;
+}
+
+.step-data > div {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+}
+
+.step-data > div + div {
+  border-top: 1px solid #363b66;
+}
+
+.step-data dt {
+  color: var(--text-muted);
+  font-size: 0.84rem;
+}
+
+.step-data dd {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 750;
+  line-height: 1.45;
+}
+
+.game-actions,
+.night-form,
+.night-form__actions {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.night-form {
+  gap: 1rem;
+  text-align: left;
+}
+
+.night-form__info,
+.night-form__result {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 750;
+  line-height: 1.55;
+}
+
+.night-form__info p {
+  margin: 0;
+}
+
+.turn-card .night-form__info {
+  text-align: left;
+}
+
+.night-form__info ul {
+  margin: 0.4rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.night-form__result {
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.9rem;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, #1b1f42);
+}
+
+.potion-choices--two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.night-form .potion-choices strong {
+  font-size: 0.92rem;
+}
+
+.night-form .potion-choices small,
+.night-form .seat-target__meta small,
+.night-form .seat-target__reason {
+  font-size: 0.72rem;
+}
+
+.night-form .seat-target__meta strong {
+  font-size: 0.82rem;
+}
+
+/* Names have to stay readable inside a card on a small phone. */
+.night-form .seat-grid {
+  grid-template-columns: repeat(auto-fill, minmax(7.2rem, 1fr));
+}
+
+.game-tools {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.game-tools button,
+.night-record button {
+  min-height: 2.75rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.8rem;
+  color: var(--text);
+  background: var(--surface-raised);
+  font-size: 0.8rem;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.game-tools button:disabled {
+  opacity: 0.45;
+}
+
+.settlement-list {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  font-weight: 750;
+  line-height: 1.5;
+  list-style: none;
+}
+
+.settlement-list.game-panel {
+  margin: 0;
+  padding: 1rem;
+}
+
+.night-record {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.night-record > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 0;
+}
+
+.night-record > li + li {
+  border-top: 1px solid #363b66;
+}
+
+.night-record > li > span {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.night-record small {
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+
+.night-record__editor {
+  margin-top: 0.75rem;
+  padding-top: 1rem;
+  border-top: 2px solid var(--night-accent);
+}
+
+.card-board {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card-board__seat {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0 0 0.35rem;
+  font-size: 0.88rem;
+}
+
+.card-board__seat > span:nth-child(2) {
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-board__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.board-card {
+  display: grid;
+  min-width: 0;
+  gap: 0.25rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid #424774;
+  border-radius: 0.85rem;
+  color: var(--text);
+  text-align: left;
+  background: #242850;
+}
+
+.board-card small {
+  color: #b3b7d8;
+  font-size: 0.74rem;
+}
+
+.board-card[data-group='werewolf'] .host-identity-role {
+  color: var(--danger);
+}
+
+.board-card[data-status='active'] {
+  border-color: var(--accent);
+}
+
+.board-card[data-status='dormant'] {
+  border-style: dashed;
+  background: transparent;
+}
+
+.board-card[data-status='dead'] .host-identity-role {
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+
+.game-log summary {
+  min-height: 2.75rem;
+  font-weight: 850;
+  line-height: 2.75rem;
+  cursor: pointer;
+}
+
+.game-log ol {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  list-style: none;
+}
+
+.game-log small {
+  color: var(--text-muted);
+}
+
+.end-game-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin: 0.5rem 0 0.85rem;
+}
+
+.correct-card-fields {
+  display: grid;
+  gap: 0.6rem;
+  margin-bottom: 1.25rem;
+}
+
+.correct-card-fields > label,
+.correct-card-fields legend {
+  font-size: 0.86rem;
+  font-weight: 800;
+}
+
+.correct-card-fields select {
+  min-height: 3.1rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.85rem;
+  color: var(--text);
+  background: var(--surface-soft);
+  font-size: 1rem;
+}
+
+.correct-card-fields fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.correct-card-fields fieldset label {
+  display: flex;
+  min-height: 3rem;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 0.85rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.85rem;
+}
+
+.game-stage {
+  margin-bottom: 1rem;
+}
+
+.game-stage p {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.game-stage h2 {
+  margin: 0.35rem 0;
+  font-size: 1.45rem;
+}
+
+.game-stage .game-stage__announcement {
+  margin-top: 0.85rem;
+  padding: 0.8rem 0.9rem;
+  border-radius: 0.9rem;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 10%, #1b1f42);
+  font-weight: 850;
+}
+
+.turn-card {
+  margin-bottom: 1rem;
+}
+
+.turn-card.identity-card--revealed {
+  display: grid;
+  gap: 1rem;
+}
+
+.game-seats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.game-seats > li {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #424774;
+  border-radius: 0.8rem;
+}
+
+.game-seats > li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-seats > li.is-out {
+  color: var(--text-muted);
+  border-style: dashed;
+}
+
+.dual-hand-card[data-status='active'] {
+  border-color: var(--accent);
+}
+
+.dual-hand-card[data-status='dead'] {
+  opacity: 0.65;
+}

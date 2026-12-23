@@ -1,4 +1,5 @@
 import { FIRST_DUAL_BOARD } from '../dual/first-board';
+import { createGame, type DualGame } from '../dual/game';
 import {
   dealDualHands,
   isGoldBaby,
@@ -6,7 +7,11 @@ import {
   type DualHandState,
   type HandIndex,
 } from '../dual/hands';
-import { countRoles, type BoardConfiguration } from './board';
+import {
+  countRoles,
+  type BoardConfiguration,
+  type DualBoardConfiguration,
+} from './board';
 import { buildDeck, shuffle, type RandomSource } from './dealing';
 import { RoomError } from './errors';
 
@@ -15,9 +20,14 @@ export const MAX_NICKNAME_LENGTH = 12;
 /**
  * `lobby` accepts joins and seat changes, `locked` freezes the roster but can be
  * undone, and `dealt` is final for this room. With two cards each, players put
- * theirs in order while `dealt`; once all have confirmed it becomes `arranged`.
+ * theirs in order while `dealt`; once all have confirmed it becomes `arranged`,
+ * and `playing` when the host starts the first night.
  */
-export type RoomPhase = 'lobby' | 'locked' | 'dealt' | 'arranged' | 'closed';
+export type RoomPhase =
+  'lobby' | 'locked' | 'dealt' | 'arranged' | 'playing' | 'closed';
+
+/** How many of the host's steps can be taken back. */
+export const MAX_UNDO_STEPS = 60;
 
 export type Deal =
   | { mode: 'single'; roles: Readonly<Record<string, string>> }
@@ -40,6 +50,9 @@ export interface RoomState {
   players: readonly RoomPlayerState[];
   /** Private: everyone's cards. Must never be sent to a player as a whole. */
   deal: Deal | null;
+  game: DualGame | null;
+  /** The game before each of the host's steps, oldest first. */
+  gameHistory: readonly DualGame[];
   expiresAt: number;
 }
 
@@ -110,6 +123,8 @@ export function openRoom(input: {
     version: 1,
     players: [],
     deal: null,
+    game: null,
+    gameHistory: [],
   };
 }
 
@@ -331,6 +346,62 @@ export function acknowledgeGoldBaby(
   };
 }
 
+export function startGame(room: RoomState): RoomState {
+  requirePhase(room, 'arranged');
+  if (room.deal?.mode !== 'dual') throw new RoomError('INVALID_PHASE');
+  return next(room, {
+    phase: 'playing',
+    game: createGame(
+      room.deal,
+      new Map(room.players.map((player) => [player.id, player.seatNumber])),
+    ),
+  });
+}
+
+export function getGame(room: RoomState): {
+  game: DualGame;
+  board: DualBoardConfiguration;
+} {
+  requirePhase(room, 'playing');
+  if (!room.game || room.board.mode !== 'dual') {
+    throw new RoomError('INVALID_PHASE');
+  }
+  return { game: room.game, board: room.board };
+}
+
+type GameChange = (game: DualGame, board: DualBoardConfiguration) => DualGame;
+
+/** A step of the host. It can be taken back. */
+export function changeGameAsHost(
+  room: RoomState,
+  change: GameChange,
+): RoomState {
+  const { game, board } = getGame(room);
+  return next(room, {
+    game: change(game, board),
+    gameHistory: [...room.gameHistory, game].slice(-MAX_UNDO_STEPS),
+  });
+}
+
+/** A player's choice belongs to the step it was made in, not to the history. */
+export function changeGameAsPlayer(
+  room: RoomState,
+  change: GameChange,
+): RoomState {
+  const { game, board } = getGame(room);
+  return next(room, { game: change(game, board) });
+}
+
+export function undoGame(room: RoomState): RoomState {
+  getGame(room);
+  const previous = room.gameHistory.at(-1);
+  if (!previous) throw new RoomError('NOTHING_TO_UNDO');
+  return next(room, {
+    game: previous,
+    gameHistory: room.gameHistory.slice(0, -1),
+  });
+}
+
 export function markIdentityViewed(
   room: RoomState,
   playerId: string,
@@ -346,5 +417,10 @@ export function markIdentityViewed(
 /** Closing also drops the identities so they do not outlive the game. */
 export function closeRoom(room: RoomState): RoomState {
   if (room.phase === 'closed') throw new RoomError('ROOM_CLOSED');
-  return next(room, { phase: 'closed', deal: null });
+  return next(room, {
+    phase: 'closed',
+    deal: null,
+    game: null,
+    gameHistory: [],
+  });
 }
