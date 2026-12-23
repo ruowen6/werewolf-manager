@@ -324,6 +324,61 @@ describe('警长竞选：上帝控制台', () => {
     ).toBeVisible();
   });
 
+  it('两个人先后自爆后，三夜死讯依次念，只有首夜的人有遗言', async () => {
+    const playersOf = (game: HostGameView) =>
+      [2, 3, 4, 5, 6, 7].filter((seat) => seat !== upperSeat(game, 'wolf'));
+    const { host, wolf } = await startElection(
+      (game) => playersOf(game)[2] ?? null,
+    );
+    const [secondWolf, thirdWolf, first, second, third] = playersOf(
+      await host.getHostGame(),
+    ) as [number, number, number, number, number];
+    const blowUp = async (seat: number) => {
+      await runAsHost(host, {
+        type: 'setSelfDestruct',
+        seat,
+        pointedSeat: null,
+      });
+      await runAsHost(host, { type: 'closeSettlement' });
+    };
+    // Every night needs a wolf that is awake.
+    const wakeWolf = (seat: number) =>
+      runAsHost(host, {
+        type: 'correctCard',
+        cardKey: `${seat}:upper`,
+        roleId: 'wolf',
+        status: 'active',
+        allowsSkill: false,
+      });
+    await stand(host, [second, third]);
+    await blowUp(wolf);
+    await wakeWolf(secondWolf);
+    await endNight(host, second);
+    await blowUp(secondWolf);
+    await wakeWolf(thirdWolf);
+    await endNight(host, third);
+
+    renderRoute('/host', host);
+    await press('公布第 1 夜的结果');
+    expect(
+      await findLine(
+        `天亮了。第 1 夜死亡的是 ${first} 号玩家。请死亡的玩家发表遗言。`,
+      ),
+    ).toBeVisible();
+    await press('念完了，继续');
+    await press('公布第 2 夜的结果');
+    expect(
+      await findLine(`现在公布死讯。第 2 夜死亡的是 ${second} 号玩家。`),
+    ).toBeVisible();
+    await press('念完了，继续');
+    await press('天亮，公布结果');
+    expect(
+      await findLine(
+        `现在公布死讯。昨夜死亡的是 ${third} 号玩家。如果有玩家要发动技能，请在手机上选择。`,
+      ),
+    ).toBeVisible();
+  });
+
   it('首夜的禁言顺延时，发言前同时提醒两个人', async () => {
     const { host, wolf } = await startElection(() => null, 3);
     await stand(host, [wolf === 4 ? 5 : 4]);

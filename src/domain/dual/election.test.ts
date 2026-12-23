@@ -994,26 +994,130 @@ describe('自爆', () => {
     }
   });
 
-  it('同一次竞选里两个不同的人自爆，警徽流失', () => {
-    const night = close(blast(standing([3, 4], attack(6))));
-    const resumed = correctCard(endNight(night), RULES, '7:upper', {
-      roleId: 'wolf',
-      status: 'active',
+  describe('同一次竞选里两个不同的人自爆', () => {
+    const silence = (seat: number): Choices => ({
+      elder: { kind: 'target', seat },
     });
-    const lost = blast(resumed, 7);
-    expect(lost).toMatchObject({ election: null, sheriffKey: null });
-    expect(lost.news.at(-1)).toEqual({ type: 'sheriff', seat: null });
-    // Three nights are still announced one after the other.
-    let current = endNight(close(lost));
-    const rounds: number[] = [];
-    while (current.stage === 'settling') {
-      current = close(current);
-      const last = current.news.at(-1);
-      if (last?.type === 'night') rounds.push(last.round);
-      current = next(current);
+
+    /** Three nights with a blast after each of the first two. */
+    function playThreeNights(
+      nights: readonly [Choices, Choices, Choices],
+      rules = RULES,
+    ) {
+      // The host holds the elder, who lives through all of it.
+      const start = correctCard(newGame(), rules, '1:god', {
+        roleId: 'elder',
+        status: 'active',
+      });
+      const signUp = [3, 4].reduce(
+        (game, seat) => answerSignUp(game, seat, true),
+        endNight(start, nights[0], rules),
+      );
+      const speeches = continueElection(signUp, rules, 'sign-up', true);
+      const secondNight = closeSettlement(
+        selfDestruct(speeches, rules, 2, null),
+        rules,
+      );
+      const resumed = correctCard(
+        endNight(secondNight, nights[1], rules),
+        rules,
+        '7:upper',
+        { roleId: 'wolf', status: 'active' },
+      );
+      const lost = selfDestruct(resumed, rules, 7, null);
+      const thirdNight = closeSettlement(lost, rules);
+
+      let current = endNight(thirdNight, nights[2], rules);
+      const announced: {
+        round: number;
+        deadSeats: readonly number[];
+        silencedSeat: number | null;
+      }[] = [];
+      while (current.stage === 'settling') {
+        current = closeSettlement(current, rules);
+        const last = current.news.at(-1);
+        if (last?.type === 'night') {
+          const { round, deadSeats, silencedSeat } = last;
+          announced.push({ round, deadSeats, silencedSeat });
+        }
+        current = continueDay(current, rules, 'dawn', true);
+      }
+      return { lost, thirdNight, announced, speeches: current };
     }
-    expect(rounds).toEqual([1, 2, 3]);
-    expect(current.dayStep).toBe('speeches');
+
+    it('警徽流失，直接入夜；前两夜的死讯到第三天早上才依次公布', () => {
+      const { lost, thirdNight, announced, speeches } = playThreeNights([
+        attack(4),
+        attack(5),
+        attack(3),
+      ]);
+      expect(lost).toMatchObject({ election: null, sheriffKey: null });
+      expect(lost.news).toEqual([
+        { type: 'blast', seat: 7 },
+        { type: 'sheriff', seat: null },
+      ]);
+      expect(thirdNight).toMatchObject({
+        stage: 'night',
+        round: 3,
+        news: lost.news,
+        heldNights: [{ round: 1 }, { round: 2 }],
+      });
+      // Whoever is due to die is still awake in the third night.
+      expect(statusOf(thirdNight, '4:upper')).toBe('active');
+      expect(statusOf(thirdNight, '5:upper')).toBe('active');
+
+      expect(announced).toMatchObject([
+        { round: 1, deadSeats: [4] },
+        { round: 2, deadSeats: [5] },
+        { round: 3, deadSeats: [3] },
+      ]);
+      // The hunter of the second night shoots only after all three.
+      expect(speeches).toMatchObject({
+        stage: 'shooting',
+        shooterKey: '5:upper',
+      });
+    });
+
+    it('同一张牌三夜都被命中，只死一次，算最早的那一夜', () => {
+      const { announced, speeches } = playThreeNights([
+        attack(4),
+        attack(4),
+        attack(4),
+      ]);
+      expect(announced).toMatchObject([
+        { round: 1, deadSeats: [4] },
+        { round: 2, deadSeats: [] },
+        { round: 3, deadSeats: [] },
+      ]);
+      expect(statusOf(speeches, '4:upper')).toBe('dead');
+      expect(statusOf(speeches, '4:lower')).toBe('active');
+    });
+
+    it('默认三夜被禁言的人第三天一起禁言；作废时只有第三夜的', () => {
+      const nights = [silence(3), silence(4), silence(5)] as const;
+      const silencedBy = (rules?: DualBoardConfiguration) =>
+        playThreeNights(nights, rules).announced.map(
+          (night) => night.silencedSeat,
+        );
+      expect(silencedBy()).toEqual([3, 4, 5]);
+      expect(
+        silencedBy({
+          ...RULES,
+          ruleSelections: {
+            ...RULES.ruleSelections,
+            [HELD_SILENCE_FIELD]: 'void',
+          },
+        }),
+      ).toEqual([null, null, 5]);
+    });
+
+    it('首夜中毒的老流氓，到第三天发言结束后才死', () => {
+      const { announced, speeches } = playThreeNights([poison(6), {}, {}]);
+      expect(announced.map((night) => night.deadSeats)).toEqual([[], [], []]);
+      expect(speeches).toMatchObject({ round: 3, dayStep: 'speeches' });
+      expect(statusOf(speeches, '6:upper')).toBe('active');
+      expect(deadKeys(next(speeches))).toEqual(['6:upper']);
+    });
   });
 
   it('竞选时上帝判定枪牌死亡，开枪也要等到天亮', () => {
