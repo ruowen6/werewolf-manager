@@ -108,26 +108,30 @@ async function playNight(attackedSeat = null) {
   await host.waitFor('夜');
   let hasAttacked = false;
   for (;;) {
-    await sleep(100);
-    if ((await hasButton('结束夜晚')) || (await hasButton('天亮，'))) break;
     const isWolfStep = (await readLine()).includes('除隐狼以外的狼人');
-    const mayAttack = await hasButton('记为放弃');
-    if (isWolfStep && mayAttack && attackedSeat !== null && !hasAttacked) {
-      await host.click('更正狼人的选择');
-      await host.click(
-        `${attackedSeat} 号`,
-        '.night-record__editor .seat-grid',
-      );
-      await host.click('确认', '.night-record__editor .night-form__actions');
-      hasAttacked = true;
+    if (isWolfStep && attackedSeat !== null && !hasAttacked) {
+      hasAttacked = await hasButton('记为放弃');
+      if (hasAttacked) {
+        await host.click('更正狼人的选择');
+        await host.click(
+          `${attackedSeat} 号`,
+          '.night-record__editor .seat-grid',
+        );
+        await host.click('确认', '.night-record__editor .night-form__actions');
+      }
     }
-    await host.click(
-      (await hasButton('念完了，下一环节'))
-        ? '念完了，下一环节'
-        : '记为放弃，下一环节',
+    const pressed = await host.clickAny(
+      [
+        '天亮，开始警长竞选',
+        '天亮，继续警长竞选',
+        '结束夜晚，开始结算',
+        '念完了，下一环节',
+        '记为放弃，下一环节',
+      ],
+      CONSOLE,
     );
+    if (!pressed.includes('环节')) return hasAttacked;
   }
-  return hasAttacked;
 }
 
 async function signUp(seats) {
@@ -143,19 +147,53 @@ async function signUp(seats) {
   await host.click('上警结束，继续');
 }
 
-async function vote(ballots) {
+/** `title` is what the voters' phones say; an older vote must be over. */
+async function vote(title, ballots, beforeCount) {
   await Promise.all(
     Object.entries(ballots).map(async ([voter, target]) => {
       const seat = Number(voter);
       const scope = seat === 1 ? '[aria-label="你的投票"]' : '.vote-card';
       const device = at(seat);
+      if (seat !== 1) await device.waitFor(`${title} · 已投`);
       await device.click(`${target} 号`, `${scope} .seat-grid`);
       await device.click('投给', scope);
     }),
   );
   // The host's page refuses to go on while it is behind the players.
   await host.waitFor(`逐票记录 ${Object.keys(ballots).length} /`);
+  if (beforeCount) await beforeCount();
   await host.click('计票');
+}
+
+/**
+ * Counts in the same moment in which somebody changes their ballot. The host
+ * must be told to look again, and must see that without scrolling.
+ */
+async function expectRefusedCount(seat, scope, targetSeats, picture) {
+  const alert = `(() => {
+    const box = document.querySelector('[role="alert"]')?.getBoundingClientRect();
+    return Boolean(box && box.height > 0 && box.top >= 0 && box.bottom <= innerHeight);
+  })()`;
+  // Now and then the page hears of the change in time, and the count is right.
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const target = targetSeats[attempt % targetSeats.length];
+    await at(seat).click(`${target} 号`, `${scope} .seat-grid`);
+    await host.evaluate(
+      "document.querySelector('.ballot-list').scrollIntoView()",
+    );
+    await at(seat).click('投给', scope);
+    await host.click('全部投完，计票');
+    await sleep(250);
+    if (await host.evaluate(alert)) {
+      await host.capture(picture);
+      assert(true, 'a refused count is explained where the host is looking');
+      await sleep(1700);
+      return;
+    }
+    await host.click('撤销上次操作');
+    await host.waitFor('逐票记录');
+  }
+  throw new Error('no count was ever refused');
 }
 
 /** The sheriff passes the badge on, on their own phone. */
@@ -182,7 +220,6 @@ const SCENARIOS = {
   async elected() {
     await startGame('平民');
     await playNight();
-    await host.click('天亮，开始警长竞选');
     await host.screenshot('01-host-sign-up-390.png');
     await players[0].waitFor('竞选警长 · 已选');
     await players[0].screenshot('02-player-sign-up-375.png', '.vote-card');
@@ -195,7 +232,7 @@ const SCENARIOS = {
     await host.waitFor('上警的是 2 号、3 号，');
     await host.click('发言结束，开始投票');
     await players[2].waitFor('你不能参加这次投票');
-    await vote({ 1: 3, 5: 3, 6: 2, 7: 3 });
+    await vote('警长投票', { 1: 3, 5: 3, 6: 2, 7: 3 });
     await expectLine('3 号 3 票', '3 号当选警长');
     await host.screenshot('04-host-election-result-390.png');
     await host.click('念完了，结束竞选');
@@ -204,20 +241,21 @@ const SCENARIOS = {
     await host.click('念完了，继续');
     await host.click('发言结束，开始投票');
     await players[0].waitFor('警长 3 号的票算 1.5 票');
-    await vote({ 1: 4, 2: 5, 3: 4, 4: 5, 5: 4, 6: 5, 7: 5 });
+    await vote('放逐投票', { 1: 4, 2: 5, 3: 4, 4: 5, 5: 4, 6: 5, 7: 5 }, () =>
+      expectRefusedCount(7, '.vote-card', [5], '10-host-refused-390.png'),
+    );
     await expectLine('4 号 3.5 票', '警长 3 号算 1.5 票', '5 号 4 票');
   },
 
   async tie() {
     await startGame('平民');
     await playNight();
-    await host.click('天亮，开始警长竞选');
     await signUp([2, 3, 4]);
     await players[2].click('退水', '.vote-card');
     await players[2].click('确认退水', '.role-dialog');
     await host.waitFor('上警的是 2 号、3 号，');
     await host.click('发言结束，开始投票');
-    await vote({ 1: 2, 5: 3, 6: 2, 7: 3 });
+    await vote('警长投票', { 1: 2, 5: 3, 6: 2, 7: 3 });
     await expectLine('2 号、3 号平票，进入 PK 台');
     await host.click('念完了，进入 PK');
     await expectLine('PK 台上，请依次再发言一轮');
@@ -225,7 +263,7 @@ const SCENARIOS = {
     await players[0].waitFor('你不能参加这次投票');
     // Whoever has withdrawn may vote again.
     await players[2].waitFor('请先选择一名玩家');
-    await vote({ 1: 2, 4: 3, 5: 3, 6: 2, 7: 3 });
+    await vote('警长 PK 投票', { 1: 2, 4: 3, 5: 3, 6: 2, 7: 3 });
     // Three to two would elect somebody, so the host corrects one ballot.
     await expectLine('3 号当选警长');
     await host.click('撤销上次操作');
@@ -250,7 +288,6 @@ const SCENARIOS = {
     if (!wolf) return false;
     const [victim, first, second, late] = lowerSeats(wolf);
     const hasAttack = await playNight(victim);
-    await host.click('天亮，开始警长竞选');
     await signUp([first, second]);
     await expectLine('请依次发言');
     await sleep(1700);
@@ -286,7 +323,6 @@ const SCENARIOS = {
     );
     await host.click('天黑，进入下一夜');
     const hasSecondAttack = await playNight(late);
-    await host.click('天亮，继续警长竞选');
     await expectLine('继续警长竞选', '请从刚才发言的玩家继续');
     assert(
       players.every(
@@ -321,7 +357,6 @@ const SCENARIOS = {
     await startGame('普狼');
     const hasAttack = await playNight(3);
     if (!hasAttack) return false;
-    await host.click('天亮，开始警长竞选');
     await signUp([3]);
     await expectLine('只有 3 号竞选，3 号自动当选警长');
     await host.click('念完了，结束竞选');
@@ -342,13 +377,16 @@ const SCENARIOS = {
     if (!bomb) return false;
     await playNight();
     const [sheriff, voter, heir, other] = lowerSeats(bomb);
-    await host.click('天亮，开始警长竞选');
     await signUp([sheriff]);
     await host.click('念完了，结束竞选');
     await host.click('天亮，公布结果');
     await host.click('念完了，继续');
     await host.click('发言结束，开始投票');
-    await vote({ [sheriff]: bomb, [voter]: bomb, [heir]: other });
+    await vote('放逐投票', {
+      [sheriff]: bomb,
+      [voter]: bomb,
+      [heir]: other,
+    });
     await expectLine(`${bomb} 号 2.5 票`);
     if (await hasButton('记为不发动，继续')) {
       await host.click('记为不发动，继续');
@@ -358,7 +396,6 @@ const SCENARIOS = {
     await host.click('公布结果，继续');
     await host.click('天黑，进入下一夜');
     await playNight();
-    await host.click('结束夜晚，开始结算');
     await host.click('天亮，公布结果');
     await host.waitFor(`炸弹会炸到昨天投票的 ${sheriff} 号、${voter} 号`);
     await host.click('念完了，继续');

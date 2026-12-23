@@ -126,6 +126,15 @@ export async function connectDevices({ appOrigin, debuggingPort, directory }) {
       .filter((element) => element.offsetParent !== null || element.closest('.role-dialog'))
       .map((element) => element.textContent).join('\\n')`;
 
+    async function capture(filename) {
+      const overflow = await evaluate(
+        'document.documentElement.scrollWidth - innerWidth',
+      );
+      assert(overflow <= 0, `${filename} has no horizontal overflow`);
+      const { data } = await call('Page.captureScreenshot', { format: 'png' });
+      await writeFile(new URL(filename, directory), data, 'base64');
+    }
+
     return {
       name,
       evaluate,
@@ -138,6 +147,30 @@ export async function connectDevices({ appOrigin, debuggingPort, directory }) {
         await until(`Boolean(${find})`, `button ${label}`);
         await evaluate(`${find}.click()`);
         await sleep(120);
+      },
+      /** Presses whichever of these appears first, and says which it was. */
+      async clickAny(labels, scope = 'body') {
+        const press = `(() => {
+          const buttons = [...document.querySelector(${JSON.stringify(scope)})?.querySelectorAll('button') ?? []]
+            .filter((button) => !button.disabled && button.getClientRects().length > 0);
+          for (const label of ${JSON.stringify(labels)}) {
+            const button = buttons.find((item) => item.textContent.includes(label));
+            if (!button) continue;
+            button.click();
+            return label;
+          }
+          return '';
+        })()`;
+        const startedAt = Date.now();
+        while (Date.now() - startedAt < 8000) {
+          const label = await evaluate(press);
+          if (label) {
+            await sleep(120);
+            return label;
+          }
+          await sleep(80);
+        }
+        throw new Error(`${name}: none of ${labels.join(', ')} appeared`);
       },
       async fill(selector, value) {
         await until(
@@ -175,15 +208,10 @@ export async function connectDevices({ appOrigin, debuggingPort, directory }) {
           `document.getAnimations().forEach((animation) => { try { animation.finish(); } catch { /* endless */ } })`,
         );
         await sleep(80);
-        const overflow = await evaluate(
-          'document.documentElement.scrollWidth - innerWidth',
-        );
-        assert(overflow <= 0, `${filename} has no horizontal overflow`);
-        const { data } = await call('Page.captureScreenshot', {
-          format: 'png',
-        });
-        await writeFile(new URL(filename, directory), data, 'base64');
+        await capture(filename);
       },
+      /** Exactly what is on the screen now, without scrolling. */
+      capture,
       reload: () => call('Page.reload'),
       close: () => send('Target.disposeBrowserContext', { browserContextId }),
     };

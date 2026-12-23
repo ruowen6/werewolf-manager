@@ -121,12 +121,12 @@ try {
 
   for (let round = 1; round <= MAX_ROUNDS && !isWon; round += 1) {
     for (;;) {
-      await sleep(120);
-      if (await host.evaluate(HAS('结束夜晚，开始结算'))) break;
-      const isDecided = await host.evaluate(HAS('念完了，下一环节'));
-      await host.click(isDecided ? '念完了，下一环节' : '记为放弃，下一环节');
+      const pressed = await host.clickAny(
+        ['结束夜晚，开始结算', '念完了，下一环节', '记为放弃，下一环节'],
+        CONSOLE,
+      );
+      if (pressed.startsWith('结束夜晚')) break;
     }
-    await host.click('结束夜晚，开始结算');
     await host.click('天亮，公布结果');
     await host.waitFor('如果有玩家要发动技能，请在手机上选择。');
     await host.click('念完了，继续');
