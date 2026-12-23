@@ -83,6 +83,31 @@ describe('双身份：上帝端', () => {
     expect(screen.getByRole('radio', { name: /最多 2 名/ })).toBeChecked();
   });
 
+  it('把白痴改为神职后，牌表和房间页都跟着变', async () => {
+    renderRoute('/host', createTestBackend().createDevice());
+    await screen.findByRole('heading', { name: '配置双身份' });
+    const cardsIn = (heading: string) =>
+      within(
+        screen.getByRole('heading', { name: heading })
+          .parentElement as HTMLElement,
+      );
+    const idiot = { name: '查看白痴角色说明' };
+    expect(cardsIn('平民牌 · 7 张').getByRole('button', idiot)).toBeVisible();
+
+    fireEvent.click(screen.getByRole('radio', { name: /^神职/ }));
+    expect(cardsIn('神职牌 · 4 张').getByRole('button', idiot)).toBeVisible();
+    expect(
+      cardsIn('平民牌 · 6 张').queryByRole('button', idiot),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: /^平民/ }));
+    expect(cardsIn('平民牌 · 7 张').getByRole('button', idiot)).toBeVisible();
+
+    fireEvent.click(screen.getByRole('radio', { name: /^神职/ }));
+    fireEvent.click(screen.getByRole('button', { name: '确认配置并创建房间' }));
+    await screen.findByRole('heading', { name: '房间已创建' });
+    expect(cardsIn('神职牌').getByRole('button', idiot)).toBeVisible();
+  });
+
   it('切换玩法后再切回来，之前的选择还在', async () => {
     renderRoute('/host', createTestBackend().createDevice());
     fireEvent.click(await screen.findByRole('radio', { name: /最多 1 名/ }));

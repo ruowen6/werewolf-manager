@@ -6,6 +6,7 @@ import type {
   HostConfigurationSetup,
   RoleLibraryGroup,
 } from '../../domain/rooms/board';
+import { getDualCardGroup } from '../../domain/dual/hands';
 import { RoleCardButton } from './RoleCardButton';
 import { RoleDescriptionDialog } from './RoleDescriptionDialog';
 import { RuleChoice } from './RuleChoice';
@@ -36,6 +37,7 @@ export function DualConfigurationPage({
         dual.ruleFields.map((field) => [field.id, field.defaultValue]),
       ),
   );
+  const board: DualBoardConfiguration = { mode: 'dual', ruleSelections };
   const [selectedRoleId, setSelectedRoleId] = useState<string | null>(null);
   const selectedRole = dual.roles.find((role) => role.id === selectedRoleId);
   const cardCount = dual.roles.reduce(
@@ -76,7 +78,10 @@ export function DualConfigurationPage({
           {dual.participantCount - 1} 人用房间号加入，每人两张牌。
         </p>
         {CARD_GROUPS.map((group) => {
-          const roles = dual.roles.filter((role) => role.group === group.id);
+          // The rules below can move a card, so ask instead of using its default.
+          const roles = dual.roles.filter(
+            (role) => getDualCardGroup(role.id, board) === group.id,
+          );
           return (
             <section className="room-role-group" key={group.id}>
               <h3>
@@ -140,7 +145,7 @@ export function DualConfigurationPage({
           type="button"
           disabled={isCreating}
           aria-busy={isCreating}
-          onClick={() => onCreateRoom({ mode: 'dual', ruleSelections })}
+          onClick={() => onCreateRoom(board)}
         >
           {isCreating ? '正在创建…' : '确认配置并创建房间'}
         </button>

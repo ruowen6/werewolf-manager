@@ -168,7 +168,7 @@ export const FIRST_DUAL_BOARD: DualBoardSetup = {
         {
           value: '3',
           label: '最多 3 名',
-          description: '7 张平民牌最多组成 3 名，等于不限制。',
+          description: '平民牌最多组成 3 名，等于不限制。',
         },
       ],
     },
