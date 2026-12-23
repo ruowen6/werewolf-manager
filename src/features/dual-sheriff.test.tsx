@@ -397,7 +397,7 @@ describe('警长竞选：玩家端', () => {
     expect(await screen.findByText('3 号当选警长。')).toBeVisible();
   });
 
-  it('上警时谁都没有私密操作；发言时人人都有，只有普狼打开后能自爆', async () => {
+  it('举手报名时不放自爆按钮；一开始发言人人都有私密操作，只有普狼打开后能自爆', async () => {
     const { host, wolf, elder, playerAt } = await startElection();
     const summary = '私密操作（只有你能看）';
     for (const seat of [wolf, elder]) {

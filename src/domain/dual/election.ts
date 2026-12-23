@@ -306,8 +306,9 @@ export function getPointOptions(game: DualGame, seat: number): SeatOption[] {
 }
 
 /**
- * Only while candidates or, by day, everybody speaks. Not during the sign-up,
- * and never once a vote has been opened.
+ * While candidates or, by day, everybody speaks, and never once a vote has been
+ * opened. The sign-up has no button of its own, to keep it simple: a wolf that
+ * wants to blow up right away can do so as soon as the first speech begins.
  */
 export function maySelfDestruct(game: DualGame, seat: number): boolean {
   const isOpen =

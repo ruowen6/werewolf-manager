@@ -175,7 +175,7 @@ async function signUp(seats) {
       ),
     ),
   );
-  assert(!entries.some(Boolean), 'nobody can blow up during the sign-up');
+  assert(!entries.some(Boolean), 'the sign-up has no button for blowing up');
   await Promise.all(
     players.map((player, index) =>
       player.click(

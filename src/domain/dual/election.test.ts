@@ -557,7 +557,7 @@ describe('移交警徽', () => {
 });
 
 describe('自爆', () => {
-  it('只有普狼可以，上警时和投票开始后不行；拒绝的理由都一样', () => {
+  it('只有普狼可以；举手报名时还没有入口，投票开始后不行；拒绝的理由都一样', () => {
     const speeches = dayWithSheriff(4, 'speeches');
     expect(
       [1, 2, 3, 4, 5, 6, 7].filter((seat) => maySelfDestruct(speeches, seat)),

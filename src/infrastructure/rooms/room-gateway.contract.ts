@@ -921,7 +921,7 @@ export function describeRoomGatewayContract(
         3,
       );
       const wolf = upperSeatOf(await host.getHostGame(), 'wolf');
-      // Nobody can during the sign-up, and nothing says who will be able to.
+      // The sign-up has no button yet, and nothing says who will get one.
       expect((await host.getHostGame()).selfDestructs).toEqual([]);
       for (const player of players) {
         const room = await player.resumePlayerRoom();
